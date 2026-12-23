@@ -1,0 +1,6 @@
+{
+  "name": "Jurnal Stok Jajan",
+  "description": "Aplikasi pencatatan stok jajan harian dengan kalkulasi otomatis per 100 pcs = Rp 15.000, backup JSON, dan antarmuka modern.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

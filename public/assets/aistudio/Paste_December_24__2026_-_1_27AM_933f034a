@@ -1,0 +1,1539 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Jurnal Stok Jajan</title>
+
+    <!-- Google Fonts: Plus Jakarta Sans & Inter (Bold/ExtraBold) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+                    },
+                    boxShadow: {
+                        'soft': '0 4px 20px -2px rgba(37, 99, 235, 0.08), 0 2px 8px -2px rgba(15, 23, 42, 0.05)',
+                        'card': '0 2px 6px 0 rgba(15, 23, 42, 0.04)',
+                        'fab': '0 10px 25px -5px rgba(37, 99, 235, 0.45)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        * {
+            -webkit-tap-highlight-color: transparent;
+            font-weight: 700;
+        }
+        body {
+            background-color: #F8FAFC;
+            color: #0F172A;
+            overscroll-behavior-y: contain;
+            overflow-x: hidden;
+        }
+
+        /* Swipeable Main Views Track (Geser Antar Opsi Halaman - 60fps GPU) */
+        .main-options-viewport {
+            overflow: hidden;
+            width: 100%;
+            position: relative;
+            touch-action: pan-y;
+        }
+        .main-options-slider {
+            display: flex;
+            width: 200%;
+            transform: translate3d(0, 0, 0);
+            transition: transform 0.26s cubic-bezier(0.2, 0.85, 0.3, 1);
+            will-change: transform;
+            backface-visibility: hidden;
+        }
+        .main-option-pane {
+            width: 50%;
+            flex-shrink: 0;
+            padding-bottom: 6.5rem;
+            contain: layout style;
+        }
+
+        /* Horizontal Swipe / Scroll Snap untuk Kolom Tanggal */
+        .date-columns-track {
+            display: flex;
+            flex-direction: row;
+            gap: 1rem;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            scroll-behavior: smooth;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 0.75rem;
+            transform: translateZ(0);
+        }
+        .date-column-card {
+            scroll-snap-align: start;
+            flex: 0 0 88%;
+            max-width: 88%;
+        }
+        @media (min-width: 640px) {
+            .date-column-card {
+                flex: 0 0 385px;
+                max-width: 385px;
+            }
+        }
+
+        /* Scrollbar Biru Halus */
+        .date-columns-track::-webkit-scrollbar {
+            height: 7px;
+        }
+        .date-columns-track::-webkit-scrollbar-track {
+            background: #E2E8F0;
+            border-radius: 9999px;
+        }
+        .date-columns-track::-webkit-scrollbar-thumb {
+            background: #2563EB;
+            border-radius: 9999px;
+        }
+
+        .pop-in {
+            animation: popIn 0.2s ease-out forwards;
+        }
+        @keyframes popIn {
+            from { opacity: 0; transform: scale(0.96) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-bold select-none sm:select-auto">
+
+    <!-- ========================================== -->
+    <!-- TOP APP BAR & SWIPEABLE OPTION TABS        -->
+    <!-- ========================================== -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-slate-200/90">
+        <div class="max-w-5xl mx-auto px-4 pt-3.5 pb-2.5">
+            <!-- Header Atas -->
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-blue-50 border-2 border-blue-200 flex items-center justify-center text-blue-600 shadow-xs">
+                        <i data-lucide="cookie" class="w-6 h-6 stroke-[2.5]"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-display font-extrabold text-xl text-slate-900 leading-tight tracking-tight">Jurnal Stok Jajan</h1>
+                        <p class="text-xs font-extrabold text-blue-600 flex items-center gap-1">
+                            <span>Geser kanan / kiri antar opsi</span>
+                            <i data-lucide="move-horizontal" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="openBackupModal()" title="Backup & Pengaturan Data" class="p-2.5 rounded-xl bg-white border-2 border-slate-200 text-blue-600 hover:bg-blue-50 active:scale-95 transition">
+                        <i data-lucide="database-backup" class="w-5 h-5 stroke-[2.5]"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bar Opsi Geser (Tab 1: Jurnal Harian | Tab 2: Total & Kalkulasi 100 Pcs) -->
+            <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 border-2 border-slate-200/80 relative">
+                <button type="button" onclick="switchOptionTab(0)" id="tab-btn-0" class="py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition bg-white text-blue-600 shadow-xs border border-blue-200">
+                    <i data-lucide="calendar-days" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                    <span>1. Jurnal Harian</span>
+                </button>
+
+                <button type="button" onclick="switchOptionTab(1)" id="tab-btn-1" class="py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition text-slate-600 hover:text-slate-900">
+                    <i data-lucide="calculator" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                    <span>2. Total & Hitung 100 Pcs</span>
+                    <span id="tab-total-pill" class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-extrabold">0</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================== -->
+    <!-- MAIN SWIPEABLE OPTIONS VIEWPORT            -->
+    <!-- ========================================== -->
+    <main id="swipe-viewport" class="main-options-viewport flex-1 max-w-5xl mx-auto">
+        <div id="options-slider" class="main-options-slider">
+
+            <!-- ========================================== -->
+            <!-- OPSI 1: JURNAL STOK JAJAN HARIAN           -->
+            <!-- ========================================== -->
+            <section class="main-option-pane px-4 pt-4 space-y-5">
+
+                <!-- Kartu Kontrol Tanggal & Input Cepat Stok Jajan -->
+                <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-slate-200/90 shadow-soft">
+
+                    <!-- Bar Navigasi Tanggal Lengkap (Hari, Tanggal, Bulan, Tahun) -->
+                    <div class="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b-2 border-slate-100">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-10 h-10 rounded-xl bg-blue-50 border-2 border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+                                <i data-lucide="calendar-check" class="w-5 h-5 stroke-[2.5]"></i>
+                            </span>
+                            <div>
+                                <span class="text-[11px] font-extrabold uppercase tracking-wider text-blue-600 block">Tanggal Jurnal Aktif</span>
+                                <h2 id="active-date-label" class="font-display font-extrabold text-base sm:text-lg text-slate-900">
+                                    Kamis, 24 Desember 2026
+                                </h2>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" onclick="shiftActiveDate(-1)" title="Tanggal Sebelumnya" class="p-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 text-blue-600 border-2 border-slate-200 active:scale-95 transition">
+                                <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.5]"></i>
+                            </button>
+
+                            <label class="relative cursor-pointer">
+                                <input type="date" id="main-date-picker" class="sr-only" onchange="setActiveDate(this.value)">
+                                <span class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-extrabold border-2 border-blue-200 transition">
+                                    <i data-lucide="calendar" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                                    <span>Ganti Tanggal</span>
+                                </span>
+                            </label>
+
+                            <button type="button" onclick="shiftActiveDate(1)" title="Tanggal Berikutnya" class="p-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 text-blue-600 border-2 border-slate-200 active:scale-95 transition">
+                                <i data-lucide="chevron-right" class="w-4 h-4 stroke-[2.5]"></i>
+                            </button>
+
+                            <button type="button" onclick="goToToday()" class="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-900 text-xs font-extrabold border-2 border-slate-200 active:scale-95 transition">
+                                Hari Ini
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Form Input Cepat: Nama Jajan & Jumlah Jajan (Pcs) -->
+                    <form onsubmit="handleQuickAddJajan(event)" class="pt-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                            <div class="sm:col-span-6">
+                                <label for="quick-nama" class="block text-xs font-extrabold text-slate-800 mb-1.5 flex items-center gap-1.5">
+                                    <i data-lucide="shopping-bag" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                                    <span>Nama Jajan</span>
+                                </label>
+                                <input
+                                    type="text"
+                                    id="quick-nama"
+                                    list="jajan-history-list"
+                                    placeholder="Contoh: Basreng Pedas, Makaroni, Keripik..."
+                                    required
+                                    autocomplete="off"
+                                    class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-sm font-extrabold text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-blue-600 transition"
+                                >
+                                <datalist id="jajan-history-list"></datalist>
+                            </div>
+
+                            <div class="sm:col-span-3">
+                                <label for="quick-jumlah" class="block text-xs font-extrabold text-slate-800 mb-1.5 flex items-center gap-1.5">
+                                    <i data-lucide="hash" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                                    <span>Jumlah (Pcs)</span>
+                                </label>
+                                <input
+                                    type="number"
+                                    id="quick-jumlah"
+                                    placeholder="0"
+                                    min="1"
+                                    step="1"
+                                    required
+                                    class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-sm font-extrabold text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-blue-600 transition"
+                                >
+                            </div>
+
+                            <div class="sm:col-span-3">
+                                <button type="submit" class="w-full py-3 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 active:scale-[0.98] transition">
+                                    <i data-lucide="plus-circle" class="w-4 h-4 text-white stroke-[2.5]"></i>
+                                    <span>Catat Jajan</span>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Header Bar Kolom Per Tanggal -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="columns-3" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                        <h3 class="font-display font-extrabold text-sm sm:text-base text-slate-900">Kolom Jajan Per Tanggal</h3>
+                        <span id="badge-date-count" class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-extrabold border border-blue-200">0 Tanggal</span>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-1">
+                            <button type="button" onclick="scrollDateColumns(-340)" title="Geser Kolom Kiri" class="p-2 rounded-xl bg-white hover:bg-blue-50 text-blue-600 border-2 border-slate-200 active:scale-95 transition">
+                                <i data-lucide="arrow-left" class="w-4 h-4 stroke-[2.5]"></i>
+                            </button>
+                            <button type="button" onclick="scrollDateColumns(340)" title="Geser Kolom Kanan" class="p-2 rounded-xl bg-white hover:bg-blue-50 text-blue-600 border-2 border-slate-200 active:scale-95 transition">
+                                <i data-lucide="arrow-right" class="w-4 h-4 stroke-[2.5]"></i>
+                            </button>
+                        </div>
+
+                        <select id="filter-jurnal-month" onchange="scheduleRenderAll()" class="px-3 py-2 rounded-xl bg-white border-2 border-slate-200 text-xs font-extrabold text-slate-800 focus:outline-none focus:border-blue-600">
+                            <option value="ALL">Semua Bulan & Tahun</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Horizontal Swipe Container: Setiap Tanggal Beda Kolom -->
+                <div id="date-columns-container" class="date-columns-track" data-horizontal-scroll="true">
+                    <!-- Kartu kolom per tanggal dirender via JS -->
+                </div>
+
+                <!-- List Daftar Jajan Beserta Semua Jumlah (Mencegah Scroll Kosong) -->
+                <div class="bg-white rounded-3xl border-2 border-slate-200/90 shadow-soft overflow-hidden">
+                    <div class="p-4 sm:p-5 border-b-2 border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-10 h-10 rounded-xl bg-green-50 border-2 border-green-200 text-green-600 flex items-center justify-center shrink-0">
+                                <i data-lucide="clipboard-list" class="w-5 h-5 stroke-[2.5]"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-display font-extrabold text-base text-slate-900">List Daftar Jajan & Semua Jumlah</h3>
+                                <p class="text-xs font-bold text-slate-600">Klik item untuk isi cepat form atau buka kalkulasi 100 pcs</p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <span id="quick-list-total-pcs" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold">
+                                0 Pcs
+                            </span>
+                            <button type="button" onclick="switchOptionTab(1)" class="px-3 py-1.5 rounded-xl bg-green-50 hover:bg-green-100 text-green-700 border-2 border-green-200 text-xs font-extrabold transition">
+                                Hitung 100 Pcs
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="home-jajan-catalog-list" class="divide-y-2 divide-slate-100">
+                        <!-- Daftar semua nama jajan beserta jumlah total dirender via JS -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- OPSI 2: TOTAL OTOMATIS & KALKULASI 100 PCS -->
+            <!-- ========================================== -->
+            <section class="main-option-pane px-4 pt-4 space-y-5">
+
+                <!-- Kartu Utama Hasil Kalkulasi Otomatis (Per 100 Pcs = Rp 15.000) -->
+                <div class="bg-white rounded-3xl p-5 border-2 border-blue-600 shadow-soft">
+                    <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b-2 border-slate-100">
+                        <div class="flex items-start gap-3">
+                            <div class="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-blue-600/30">
+                                <i data-lucide="calculator" class="w-6 h-6 stroke-[2.5]"></i>
+                            </div>
+                            <div>
+                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-extrabold border border-blue-200 mb-1">
+                                    <i data-lucide="sparkles" class="w-3 h-3 text-blue-600 stroke-[2.5]"></i>
+                                    Patokan Otomatis: 100 Pcs = Rp 15.000
+                                </span>
+                                <h2 class="font-display font-extrabold text-lg sm:text-xl text-slate-900">Total Stok Jajan & Nilai Rupiah</h2>
+                                <p class="text-xs font-bold text-slate-600 mt-0.5">Dijumlahkan otomatis dari seluruh tanggal tanpa menghitung manual.</p>
+                            </div>
+                        </div>
+
+                        <button type="button" onclick="copyReportToClipboard()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm shadow-blue-600/20 active:scale-95 transition">
+                            <i data-lucide="copy" class="w-4 h-4 stroke-[2.5]"></i>
+                            <span>Salin Laporan</span>
+                        </button>
+                    </div>
+
+                    <!-- Filter Rentang Penjumlahan -->
+                    <div class="pt-4">
+                        <span class="text-xs font-extrabold text-slate-700 block mb-2">Filter Data Penjumlahan:</span>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button type="button" onclick="setRecapFilter('all')" id="recap-btn-all" class="recap-mode-btn py-2.5 px-3 rounded-xl text-xs font-extrabold border-2 transition flex items-center justify-center gap-1.5 bg-blue-600 text-white border-blue-600">
+                                <i data-lucide="layers" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+                                <span>Semua Waktu</span>
+                            </button>
+                            <button type="button" onclick="setRecapFilter('month')" id="recap-btn-month" class="recap-mode-btn py-2.5 px-3 rounded-xl text-xs font-extrabold border-2 transition flex items-center justify-center gap-1.5 bg-white text-slate-800 border-slate-200 hover:bg-slate-50">
+                                <i data-lucide="calendar-range" class="w-3.5 h-3.5 text-blue-600 stroke-[2.5]"></i>
+                                <span>Per Bulan</span>
+                            </button>
+                            <button type="button" onclick="setRecapFilter('range')" id="recap-btn-range" class="recap-mode-btn py-2.5 px-3 rounded-xl text-xs font-extrabold border-2 transition flex items-center justify-center gap-1.5 bg-white text-slate-800 border-slate-200 hover:bg-slate-50">
+                                <i data-lucide="calendar-search" class="w-3.5 h-3.5 text-blue-600 stroke-[2.5]"></i>
+                                <span>Rentang Tanggal</span>
+                            </button>
+                        </div>
+
+                        <!-- Sub-filter Bulan -->
+                        <div id="recap-sub-month" class="hidden mt-3">
+                            <select id="recap-select-month" onchange="renderRecapView()" class="w-full sm:w-64 px-3.5 py-2.5 rounded-xl bg-slate-50 border-2 border-slate-200 text-xs font-extrabold text-slate-900 focus:outline-none focus:border-blue-600">
+                            </select>
+                        </div>
+
+                        <!-- Sub-filter Rentang Tanggal -->
+                        <div id="recap-sub-range" class="hidden mt-3 grid grid-cols-2 sm:flex items-center gap-2">
+                            <div>
+                                <span class="text-[11px] font-extrabold text-slate-600 block mb-1">Dari Tanggal:</span>
+                                <input type="date" id="recap-date-start" onchange="renderRecapView()" class="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 text-xs font-extrabold text-slate-900">
+                            </div>
+                            <div>
+                                <span class="text-[11px] font-extrabold text-slate-600 block mb-1">Sampai Tanggal:</span>
+                                <input type="date" id="recap-date-end" onchange="renderRecapView()" class="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 text-xs font-extrabold text-slate-900">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Hasil Kalkulasi Utama: Total Pcs & Hasil Rupiah (Per 100 Pcs = Rp 15.000) -->
+                    <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <!-- Total Semua Pcs -->
+                        <div class="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-2xl bg-blue-50 border-2 border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+                                <i data-lucide="sigma" class="w-6 h-6 stroke-[2.5]"></i>
+                            </div>
+                            <div>
+                                <span class="text-xs font-extrabold text-slate-600 block">Total Semua Stok Jajan</span>
+                                <div class="flex items-baseline gap-1.5 mt-0.5">
+                                    <span id="summary-total-pcs" class="font-display font-extrabold text-3xl text-slate-900">0</span>
+                                    <span class="text-sm font-extrabold text-blue-600">Pcs</span>
+                                </div>
+                                <span id="summary-paket-info" class="text-[11px] font-extrabold text-slate-500 mt-0.5 block">
+                                    0 paket (100 pcs) + sisa 0 pcs
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Total Hasil Rupiah Otomatis -->
+                        <div class="p-4 rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-600/20 flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
+                                <i data-lucide="banknote" class="w-6 h-6 stroke-[2.5]"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <span class="text-xs font-extrabold text-blue-100 block">Hasil Total (100 Pcs = Rp 15.000)</span>
+                                <div class="font-display font-extrabold text-2xl sm:text-3xl text-white mt-0.5 truncate" id="summary-total-rupiah">
+                                    Rp 0
+                                </div>
+                                <span id="summary-formula-detail" class="text-[11px] font-extrabold text-blue-100 mt-0.5 block">
+                                    (0 ÷ 100) × Rp 15.000
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Rincian Transparan Paket 100 Pcs & Sisa Pcs -->
+                    <div class="mt-3.5 p-3.5 rounded-2xl bg-blue-50/80 border-2 border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-slate-800">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="info" class="w-4 h-4 text-blue-600 shrink-0 stroke-[2.5]"></i>
+                            <span>Rincian Perhitungan:</span>
+                        </div>
+                        <div id="breakdown-text" class="text-blue-700 font-extrabold">
+                            0 paket × Rp 15.000 + 0 pcs sisa (Rp 0) = Rp 0
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Rincian Otomatis Per Nama Jajan -->
+                <div class="bg-white rounded-3xl border-2 border-slate-200/90 shadow-soft overflow-hidden">
+                    <div class="p-4 sm:p-5 border-b-2 border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+                                <i data-lucide="list-ordered" class="w-5 h-5 stroke-[2.5]"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-display font-extrabold text-base text-slate-900">Rincian Per Nama Jajan</h3>
+                                <p class="text-xs font-bold text-slate-600">Total pcs tiap jajan & nilainya (patokan 100 pcs = Rp 15.000)</p>
+                            </div>
+                        </div>
+
+                        <div class="relative w-full sm:w-56">
+                            <i data-lucide="search" class="w-4 h-4 text-blue-600 stroke-[2.5] absolute left-3 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="recap-search-input" oninput="renderRecapView()" placeholder="Cari nama jajan..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 text-xs font-extrabold text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600">
+                        </div>
+                    </div>
+
+                    <div id="recap-items-list" class="divide-y-2 divide-slate-100">
+                        <!-- Daftar rincian per nama jajan dirender via JS -->
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- ========================================== -->
+    <!-- FLOATING ACTION BUTTON (FAB) TAMBAH JAJAN  -->
+    <!-- ========================================== -->
+    <button type="button" onclick="openAddModal()" title="Tambah Catatan Jajan" class="fixed bottom-6 right-5 z-40 px-4 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-fab flex items-center gap-2 active:scale-95 transition">
+        <i data-lucide="plus" class="w-5 h-5 stroke-[3]"></i>
+        <span>Tambah Jajan</span>
+    </button>
+
+    <!-- ========================================== -->
+    <!-- MODAL INPUT CEPAT JAJAN (VIA FAB)          -->
+    <!-- ========================================== -->
+    <div id="add-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl w-full max-w-md p-5 border-2 border-slate-200 shadow-xl pop-in">
+            <div class="flex items-center justify-between pb-3 border-b-2 border-slate-100">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center">
+                        <i data-lucide="plus-circle" class="w-5 h-5 stroke-[2.5]"></i>
+                    </div>
+                    <h3 class="font-display font-extrabold text-base text-slate-900">Catat Stok Jajan Baru</h3>
+                </div>
+                <button type="button" onclick="closeAddModal()" class="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100">
+                    <i data-lucide="x" class="w-5 h-5 stroke-[2.5]"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleModalAddJajan(event)" class="mt-4 space-y-3.5">
+                <div>
+                    <label class="block text-xs font-extrabold text-slate-800 mb-1">Tanggal Pencatatan</label>
+                    <input type="date" id="modal-add-date" required class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-sm font-extrabold text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600">
+                </div>
+                <div>
+                    <label class="block text-xs font-extrabold text-slate-800 mb-1">Nama Jajan</label>
+                    <input type="text" id="modal-add-nama" list="jajan-history-list" placeholder="Contoh: Keripik Pisang, Basreng..." required autocomplete="off" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-sm font-extrabold text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600">
+                </div>
+                <div>
+                    <label class="block text-xs font-extrabold text-slate-800 mb-1">Jumlah Jajan (Pcs)</label>
+                    <input type="number" id="modal-add-jumlah" min="1" step="1" placeholder="Contoh: 50" required class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-sm font-extrabold text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600">
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" onclick="closeAddModal()" class="px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold">Batal</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm shadow-blue-600/20 flex items-center gap-1.5">
+                        <i data-lucide="check" class="w-4 h-4 stroke-[2.5]"></i>
+                        <span>Simpan Jajan</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL EDIT CATATAN JAJAN                   -->
+    <!-- ========================================== -->
+    <div id="edit-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl w-full max-w-md p-5 border-2 border-slate-200 shadow-xl pop-in">
+            <div class="flex items-center justify-between pb-3 border-b-2 border-slate-100">
+                <div class="flex items-center gap-2">
+                    <div class="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center">
+                        <i data-lucide="pencil" class="w-4 h-4 stroke-[2.5]"></i>
+                    </div>
+                    <h3 class="font-display font-extrabold text-base text-slate-900">Edit Catatan Jajan</h3>
+                </div>
+                <button type="button" onclick="closeEditModal()" class="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100">
+                    <i data-lucide="x" class="w-5 h-5 stroke-[2.5]"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSaveEdit(event)" class="mt-4 space-y-3.5">
+                <input type="hidden" id="edit-id">
+                <div>
+                    <label class="block text-xs font-extrabold text-slate-800 mb-1">Tanggal Pencatatan</label>
+                    <input type="date" id="edit-date" required class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-sm font-extrabold text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600">
+                </div>
+                <div>
+                    <label class="block text-xs font-extrabold text-slate-800 mb-1">Nama Jajan</label>
+                    <input type="text" id="edit-nama" required class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-sm font-extrabold text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600">
+                </div>
+                <div>
+                    <label class="block text-xs font-extrabold text-slate-800 mb-1">Jumlah Jajan (Pcs)</label>
+                    <input type="number" id="edit-jumlah" min="1" step="1" required class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-sm font-extrabold text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600">
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" onclick="closeEditModal()" class="px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold">Batal</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm shadow-blue-600/20 flex items-center gap-1.5">
+                        <i data-lucide="check" class="w-4 h-4 stroke-[2.5]"></i>
+                        <span>Simpan Perubahan</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL BACKUP & PENGATURAN DATA             -->
+    <!-- ========================================== -->
+    <div id="backup-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl w-full max-w-md p-5 border-2 border-slate-200 shadow-xl pop-in">
+            <div class="flex items-center justify-between pb-3 border-b-2 border-slate-100">
+                <div class="flex items-center gap-2">
+                    <div class="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center">
+                        <i data-lucide="database" class="w-4 h-4 stroke-[2.5]"></i>
+                    </div>
+                    <h3 class="font-display font-extrabold text-base text-slate-900">Backup & Manajemen Data</h3>
+                </div>
+                <button type="button" onclick="closeBackupModal()" class="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100">
+                    <i data-lucide="x" class="w-5 h-5 stroke-[2.5]"></i>
+                </button>
+            </div>
+
+            <div class="mt-4 space-y-2.5">
+                <p class="text-xs font-bold text-slate-600 leading-relaxed mb-2">
+                    Data otomatis tersimpan di perangkat Anda. Gunakan tombol di bawah untuk backup file JSON atau memuat contoh catatan jajan.
+                </p>
+
+                <button type="button" onclick="exportBackupJSON()" class="w-full py-3 px-4 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-700 border-2 border-blue-200 text-xs font-extrabold flex items-center justify-between transition">
+                    <span class="flex items-center gap-2">
+                        <i data-lucide="download" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                        <span>Unduh Backup Data (.JSON)</span>
+                    </span>
+                    <i data-lucide="chevron-right" class="w-4 h-4 stroke-[2.5]"></i>
+                </button>
+
+                <label class="w-full py-3 px-4 rounded-2xl bg-slate-50 hover:bg-slate-100 text-slate-800 border-2 border-slate-200 text-xs font-extrabold flex items-center justify-between transition cursor-pointer">
+                    <span class="flex items-center gap-2">
+                        <i data-lucide="upload" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                        <span>Pulihkan Data dari File (.JSON)</span>
+                    </span>
+                    <input type="file" accept=".json" class="sr-only" onchange="importBackupJSON(event)">
+                    <i data-lucide="chevron-right" class="w-4 h-4 stroke-[2.5]"></i>
+                </label>
+
+                <button type="button" onclick="loadSampleJajanData()" class="w-full py-3 px-4 rounded-2xl bg-white hover:bg-blue-50 text-blue-700 border-2 border-slate-200 text-xs font-extrabold flex items-center justify-between transition">
+                    <span class="flex items-center gap-2">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-blue-600 stroke-[2.5]"></i>
+                        <span>Muat Contoh Data Jurnal Jajan</span>
+                    </span>
+                    <i data-lucide="chevron-right" class="w-4 h-4 stroke-[2.5]"></i>
+                </button>
+
+                <button type="button" onclick="confirmResetAll()" class="w-full py-3 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border-2 border-rose-200 text-xs font-extrabold flex items-center justify-between transition">
+                    <span class="flex items-center gap-2">
+                        <i data-lucide="trash-2" class="w-4 h-4 text-rose-600 stroke-[2.5]"></i>
+                        <span>Hapus Semua Catatan Jajan</span>
+                    </span>
+                    <i data-lucide="chevron-right" class="w-4 h-4 stroke-[2.5]"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- DIALOG KONFIRMASI                          -->
+    <!-- ========================================== -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl w-full max-w-sm p-5 border-2 border-slate-200 shadow-xl pop-in text-center">
+            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="alert-triangle" class="w-6 h-6 stroke-[2.5]"></i>
+            </div>
+            <h4 id="confirm-title" class="font-display font-extrabold text-base text-slate-900">Hapus Catatan?</h4>
+            <p id="confirm-desc" class="text-xs font-bold text-slate-600 mt-1 mb-5">Tindakan ini tidak dapat dibatalkan.</p>
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="closeConfirmModal()" class="py-2.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold">Batal</button>
+                <button type="button" id="confirm-yes-btn" class="py-2.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold">Ya, Hapus</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300">
+        <div class="bg-slate-900 text-white px-4 py-2.5 rounded-2xl shadow-lg flex items-center gap-2 text-xs font-extrabold">
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-blue-400 stroke-[2.5]"></i>
+            <span id="toast-msg">Berhasil disimpan</span>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // KONSTANTA & STATE APLIKASI JURNAL STOK JAJAN
+        // ==========================================
+        const STORAGE_KEY = 'jurnal_stok_jajan_v1';
+        const HARGA_PER_100_PCS = 15000;
+
+        const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+        const BULAN_ID = [
+            'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+            'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+        ];
+
+        let jajanRecords = [];
+        let activeDate = getTodayISO();
+        let activeOptionIndex = 0;
+        let recapFilterMode = 'all';
+        let saveTimer = null;
+        let rafPending = false;
+        let isSliderDragging = false;
+        let sliderWidthPx = 0;
+
+        function getTodayISO() {
+            const now = new Date();
+            const offset = now.getTimezoneOffset();
+            const local = new Date(now.getTime() - (offset * 60 * 1000));
+            return local.toISOString().split('T')[0];
+        }
+
+        function initApp() {
+            loadFromStorage();
+
+            if (jajanRecords.length === 0 && !localStorage.getItem('jurnal_jajan_seeded')) {
+                seedExampleData();
+                localStorage.setItem('jurnal_jajan_seeded', 'true');
+            }
+
+            setActiveDate(activeDate, false);
+            scheduleRenderAll();
+            setupSwipeNavigation();
+            lucide.createIcons();
+        }
+
+        function loadFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                jajanRecords = raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                jajanRecords = [];
+            }
+        }
+
+        function saveToStorage() {
+            scheduleRenderAll();
+
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(() => {
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(jajanRecords));
+                } catch (e) {
+                    showToast('Gagal menyimpan ke memori perangkat');
+                }
+            }, 120);
+        }
+
+        function scheduleRenderAll() {
+            if (rafPending) return;
+            rafPending = true;
+            requestAnimationFrame(() => {
+                rafPending = false;
+                refreshMonthDropdowns();
+                refreshJajanSuggestions();
+                renderDateColumns();
+                renderHomeCatalogList();
+                renderRecapView();
+            });
+        }
+
+        function seedExampleData() {
+            const today = getTodayISO();
+            const d1 = new Date(today + 'T00:00:00');
+            d1.setDate(d1.getDate() - 1);
+            const yesterday = d1.toISOString().split('T')[0];
+
+            const d2 = new Date(today + 'T00:00:00');
+            d2.setDate(d2.getDate() - 2);
+            const twoDaysAgo = d2.toISOString().split('T')[0];
+
+            jajanRecords = [
+                { id: 'j1', date: today, nama: 'Basreng Daun Jeruk', jumlah: 120, time: '08:15' },
+                { id: 'j2', date: today, nama: 'Makaroni Bantet Pedas', jumlah: 80, time: '09:30' },
+                { id: 'j3', date: yesterday, nama: 'Keripik Kaca Original', jumlah: 150, time: '10:00' },
+                { id: 'j4', date: yesterday, nama: 'Basreng Daun Jeruk', jumlah: 50, time: '13:45' },
+                { id: 'j5', date: twoDaysAgo, nama: 'Usus Crispy Balado', jumlah: 100, time: '11:20' }
+            ];
+            saveToStorage();
+        }
+
+        function calculateValueFrom100Pcs(totalPcs) {
+            const cleanPcs = Math.max(0, Math.round(Number(totalPcs) || 0));
+            const totalRupiah = Math.round((cleanPcs * HARGA_PER_100_PCS) / 100);
+            const jumlahPaket100 = Math.floor(cleanPcs / 100);
+            const sisaPcs = cleanPcs % 100;
+            const rupiahPaket = jumlahPaket100 * HARGA_PER_100_PCS;
+            const rupiahSisa = Math.round((sisaPcs * HARGA_PER_100_PCS) / 100);
+
+            return {
+                cleanPcs,
+                totalRupiah,
+                jumlahPaket100,
+                sisaPcs,
+                rupiahPaket,
+                rupiahSisa
+            };
+        }
+
+        function formatRupiah(amount) {
+            return 'Rp ' + Math.round(Number(amount) || 0).toLocaleString('id-ID');
+        }
+
+        function switchOptionTab(index) {
+            activeOptionIndex = index === 1 ? 1 : 0;
+            const slider = document.getElementById('options-slider');
+            slider.style.transition = 'transform 0.26s cubic-bezier(0.2, 0.85, 0.3, 1)';
+            slider.style.transform = `translate3d(-${activeOptionIndex * 50}%, 0, 0)`;
+
+            const btn0 = document.getElementById('tab-btn-0');
+            const btn1 = document.getElementById('tab-btn-1');
+
+            if (activeOptionIndex === 0) {
+                btn0.className = 'py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition bg-white text-blue-600 shadow-xs border border-blue-200';
+                btn1.className = 'py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition text-slate-600 hover:text-slate-900';
+            } else {
+                btn1.className = 'py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition bg-white text-blue-600 shadow-xs border border-blue-200';
+                btn0.className = 'py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition text-slate-600 hover:text-slate-900';
+                renderRecapView();
+            }
+        }
+
+        function setupSwipeNavigation() {
+            const viewport = document.getElementById('swipe-viewport');
+            const slider = document.getElementById('options-slider');
+            let touchStartX = 0;
+            let touchStartY = 0;
+            let deltaX = 0;
+            let isInsideHorizontalList = false;
+            let isHorizontalGesture = false;
+
+            viewport.addEventListener('touchstart', (e) => {
+                if (e.touches.length !== 1) return;
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+                deltaX = 0;
+                isHorizontalGesture = false;
+                sliderWidthPx = viewport.clientWidth || window.innerWidth;
+                isInsideHorizontalList = Boolean(e.target.closest('[data-horizontal-scroll="true"]'));
+                isSliderDragging = !isInsideHorizontalList;
+                if (isSliderDragging) {
+                    slider.style.transition = 'none';
+                }
+            }, { passive: true });
+
+            viewport.addEventListener('touchmove', (e) => {
+                if (!isSliderDragging || e.touches.length !== 1) return;
+                const currX = e.touches[0].clientX;
+                const currY = e.touches[0].clientY;
+                deltaX = currX - touchStartX;
+                const deltaY = currY - touchStartY;
+
+                if (!isHorizontalGesture && Math.abs(deltaX) > 10 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25) {
+                    isHorizontalGesture = true;
+                }
+
+                if (isHorizontalGesture) {
+                    let resistedDelta = deltaX;
+                    if ((activeOptionIndex === 0 && deltaX > 0) || (activeOptionIndex === 1 && deltaX < 0)) {
+                        resistedDelta = deltaX * 0.25;
+                    }
+                    const baseOffsetPx = -activeOptionIndex * sliderWidthPx;
+                    slider.style.transform = `translate3d(${baseOffsetPx + resistedDelta}px, 0, 0)`;
+                }
+            }, { passive: true });
+
+            viewport.addEventListener('touchend', (e) => {
+                if (!isSliderDragging) return;
+                isSliderDragging = false;
+                if (e.changedTouches.length === 1) {
+                    deltaX = e.changedTouches[0].clientX - touchStartX;
+                }
+
+                if (isHorizontalGesture && Math.abs(deltaX) > 55) {
+                    if (deltaX < 0 && activeOptionIndex === 0) {
+                        switchOptionTab(1);
+                        return;
+                    }
+                    if (deltaX > 0 && activeOptionIndex === 1) {
+                        switchOptionTab(0);
+                        return;
+                    }
+                }
+                switchOptionTab(activeOptionIndex);
+            }, { passive: true });
+        }
+
+        function formatFullDateID(dateStr) {
+            if (!dateStr) return '-';
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            return `${HARI_ID[dt.getDay()]}, ${d} ${BULAN_ID[m - 1]} ${y}`;
+        }
+
+        function getDateParts(dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            return {
+                hari: HARI_ID[dt.getDay()],
+                tanggal: d,
+                bulan: BULAN_ID[m - 1],
+                tahun: y
+            };
+        }
+
+        function formatMonthLabel(ymStr) {
+            const [y, m] = ymStr.split('-').map(Number);
+            return `${BULAN_ID[m - 1]} ${y}`;
+        }
+
+        function setActiveDate(dateStr, autoScroll = true) {
+            if (!dateStr) return;
+            activeDate = dateStr;
+            document.getElementById('main-date-picker').value = dateStr;
+            document.getElementById('active-date-label').textContent = formatFullDateID(dateStr);
+            renderDateColumns();
+
+            if (autoScroll) {
+                setTimeout(() => {
+                    const targetCol = document.querySelector(`[data-col-date="${dateStr}"]`);
+                    if (targetCol) {
+                        targetCol.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+                    }
+                }, 60);
+            }
+        }
+
+        function shiftActiveDate(delta) {
+            const [y, m, d] = activeDate.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            dt.setDate(dt.getDate() + delta);
+            const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+            setActiveDate(iso);
+        }
+
+        function goToToday() {
+            setActiveDate(getTodayISO());
+            showToast('Menampilkan tanggal hari ini');
+        }
+
+        function scrollDateColumns(px) {
+            const track = document.getElementById('date-columns-container');
+            if (track) track.scrollBy({ left: px, behavior: 'smooth' });
+        }
+
+        function addRecord(dateStr, nama, jumlah) {
+            const now = new Date();
+            const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            jajanRecords.push({
+                id: Date.now().toString() + Math.random().toString(36).substring(2, 6),
+                date: dateStr,
+                nama: nama.trim(),
+                jumlah: parseInt(jumlah, 10),
+                time: timeStr
+            });
+            saveToStorage();
+        }
+
+        function handleQuickAddJajan(e) {
+            e.preventDefault();
+            const namaEl = document.getElementById('quick-nama');
+            const jmlEl = document.getElementById('quick-jumlah');
+            const nama = namaEl.value.trim();
+            const jumlah = parseInt(jmlEl.value, 10);
+
+            if (!nama || isNaN(jumlah) || jumlah <= 0) {
+                showToast('Isi nama jajan dan jumlah pcs dengan benar');
+                return;
+            }
+
+            addRecord(activeDate, nama, jumlah);
+            namaEl.value = '';
+            jmlEl.value = '';
+            namaEl.focus();
+            showToast(`"${nama}" (+${jumlah} pcs) dicatat!`);
+        }
+
+        function openAddModal(presetDate = null) {
+            document.getElementById('modal-add-date').value = presetDate || activeDate;
+            document.getElementById('modal-add-nama').value = '';
+            document.getElementById('modal-add-jumlah').value = '';
+            const modal = document.getElementById('add-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => document.getElementById('modal-add-nama').focus(), 80);
+        }
+
+        function closeAddModal() {
+            const modal = document.getElementById('add-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function handleModalAddJajan(e) {
+            e.preventDefault();
+            const dateVal = document.getElementById('modal-add-date').value;
+            const namaVal = document.getElementById('modal-add-nama').value.trim();
+            const jmlVal = parseInt(document.getElementById('modal-add-jumlah').value, 10);
+
+            if (!dateVal || !namaVal || isNaN(jmlVal) || jmlVal <= 0) return;
+
+            addRecord(dateVal, namaVal, jmlVal);
+            setActiveDate(dateVal);
+            closeAddModal();
+            showToast(`"${namaVal}" (+${jmlVal} pcs) ditambahkan`);
+        }
+
+        function openEditModal(id) {
+            const rec = jajanRecords.find(r => r.id === id);
+            if (!rec) return;
+
+            document.getElementById('edit-id').value = rec.id;
+            document.getElementById('edit-date').value = rec.date;
+            document.getElementById('edit-nama').value = rec.nama;
+            document.getElementById('edit-jumlah').value = rec.jumlah;
+
+            const modal = document.getElementById('edit-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeEditModal() {
+            const modal = document.getElementById('edit-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function handleSaveEdit(e) {
+            e.preventDefault();
+            const id = document.getElementById('edit-id').value;
+            const date = document.getElementById('edit-date').value;
+            const nama = document.getElementById('edit-nama').value.trim();
+            const jumlah = parseInt(document.getElementById('edit-jumlah').value, 10);
+
+            if (!date || !nama || isNaN(jumlah) || jumlah <= 0) return;
+
+            const idx = jajanRecords.findIndex(r => r.id === id);
+            if (idx !== -1) {
+                jajanRecords[idx] = { ...jajanRecords[idx], date, nama, jumlah };
+                saveToStorage();
+                closeEditModal();
+                showToast('Catatan jajan diperbarui');
+            }
+        }
+
+        function confirmDeleteRecord(id, nama) {
+            const modal = document.getElementById('confirm-modal');
+            document.getElementById('confirm-title').textContent = 'Hapus Catatan Jajan?';
+            document.getElementById('confirm-desc').textContent = `Catatan "${nama}" akan dihapus dari jurnal.`;
+
+            document.getElementById('confirm-yes-btn').onclick = () => {
+                jajanRecords = jajanRecords.filter(r => r.id !== id);
+                saveToStorage();
+                closeConfirmModal();
+                showToast('Catatan jajan dihapus');
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function renderDateColumns() {
+            const container = document.getElementById('date-columns-container');
+            const monthFilter = document.getElementById('filter-jurnal-month').value;
+            const badgeCount = document.getElementById('badge-date-count');
+
+            const byDate = {};
+            jajanRecords.forEach(item => {
+                if (monthFilter !== 'ALL' && !item.date.startsWith(monthFilter)) return;
+                if (!byDate[item.date]) byDate[item.date] = [];
+                byDate[item.date].push(item);
+            });
+
+            if (monthFilter === 'ALL' || activeDate.startsWith(monthFilter)) {
+                if (!byDate[activeDate]) byDate[activeDate] = [];
+            }
+
+            const sortedDates = Object.keys(byDate).sort((a, b) => b.localeCompare(a));
+            badgeCount.textContent = `${sortedDates.length} Tanggal`;
+
+            if (sortedDates.length === 0) {
+                container.innerHTML = `
+                    <div class="w-full bg-white rounded-3xl p-8 border-2 border-slate-200 text-center">
+                        <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3">
+                            <i data-lucide="calendar-x" class="w-6 h-6 stroke-[2.5]"></i>
+                        </div>
+                        <h4 class="font-display font-extrabold text-slate-900 text-sm">Belum ada catatan jajan di bulan ini</h4>
+                        <p class="text-xs font-bold text-slate-600 mt-1">Pilih tanggal di atas untuk mulai mencatat stok jajan.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            container.innerHTML = sortedDates.map(dateStr => {
+                const items = byDate[dateStr];
+                const parts = getDateParts(dateStr);
+                const isSelected = dateStr === activeDate;
+                const isToday = dateStr === getTodayISO();
+                const subTotalPcs = items.reduce((sum, it) => sum + Number(it.jumlah), 0);
+                const subCalc = calculateValueFrom100Pcs(subTotalPcs);
+
+                let rowsHTML = '';
+                if (items.length === 0) {
+                    rowsHTML = `
+                        <div class="py-10 px-4 text-center">
+                            <div class="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-2 border border-blue-200">
+                                <i data-lucide="cookie" class="w-5 h-5 stroke-[2.5]"></i>
+                            </div>
+                            <p class="text-xs font-extrabold text-slate-700">Kolom tanggal ini masih kosong</p>
+                            <p class="text-[11px] font-bold text-slate-500 mt-0.5">Tambahkan catatan jajan di form atas</p>
+                        </div>
+                    `;
+                } else {
+                    rowsHTML = items.map((item, idx) => `
+                        <div class="p-3 rounded-2xl bg-slate-50 hover:bg-green-50/50 border-2 border-slate-200/80 hover:border-green-300 transition flex items-center justify-between gap-2">
+                            <div class="flex items-start gap-2.5 min-w-0">
+                                <span class="w-7 h-7 rounded-xl bg-green-50 border-2 border-green-200 text-green-600 font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-green-600 stroke-[2.5]"></i>
+                                </span>
+                                <div class="min-w-0">
+                                    <p class="text-sm font-extrabold text-slate-900 truncate">
+                                        <span class="text-green-700 mr-1">#${idx + 1}</span>${escapeHTML(item.nama)}
+                                    </p>
+                                    <span class="text-[11px] font-bold text-slate-500 flex items-center gap-1 mt-0.5">
+                                        <i data-lucide="clock" class="w-3 h-3 text-green-600 stroke-[2.5]"></i>
+                                        <span>${item.time || 'Tercatat'}</span>
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <span class="px-2.5 py-1 rounded-xl bg-blue-600 text-white font-display font-extrabold text-xs">
+                                    ${item.jumlah.toLocaleString('id-ID')} pcs
+                                </span>
+                                <button type="button" onclick="openEditModal('${item.id}')" title="Edit" class="p-1.5 rounded-xl bg-white hover:bg-blue-50 text-blue-600 border-2 border-slate-200 transition">
+                                    <i data-lucide="pencil" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+                                </button>
+                                <button type="button" onclick="confirmDeleteRecord('${item.id}', '${escapeHTML(item.nama)}')" title="Hapus" class="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border-2 border-slate-200 transition">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+
+                return `
+                    <article data-col-date="${dateStr}" class="date-column-card bg-white rounded-3xl border-2 ${isSelected ? 'border-blue-600 ring-2 ring-blue-500/20' : 'border-slate-200'} shadow-soft flex flex-col overflow-hidden transition">
+                        <div onclick="setActiveDate('${dateStr}', false)" class="cursor-pointer p-4 ${isSelected ? 'bg-blue-50' : 'bg-white'} border-b-2 border-slate-100 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-3">
+                                <div class="w-12 h-12 rounded-2xl ${isSelected ? 'bg-blue-600 text-white' : 'bg-blue-50 border-2 border-blue-200 text-blue-600'} flex flex-col items-center justify-center shrink-0 font-display">
+                                    <span class="text-lg font-extrabold leading-none">${parts.tanggal}</span>
+                                    <span class="text-[10px] font-extrabold uppercase tracking-wider mt-0.5">${parts.bulan.slice(0, 3)}</span>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="text-xs font-extrabold text-blue-600">${parts.hari}</span>
+                                        ${isToday ? '<span class="px-1.5 py-0.5 rounded-md bg-blue-600 text-white text-[9px] font-extrabold">HARI INI</span>' : ''}
+                                        ${isSelected && !isToday ? '<span class="px-1.5 py-0.5 rounded-md bg-blue-200 text-blue-800 text-[9px] font-extrabold">AKTIF</span>' : ''}
+                                    </div>
+                                    <h4 class="font-display font-extrabold text-sm sm:text-base text-slate-900">
+                                        ${parts.tanggal} ${parts.bulan} ${parts.tahun}
+                                    </h4>
+                                </div>
+                            </div>
+
+                            <button type="button" onclick="event.stopPropagation(); openAddModal('${dateStr}')" title="Tambah jajan di tanggal ini" class="p-2 rounded-xl bg-white hover:bg-blue-50 text-blue-600 border-2 border-slate-200 transition">
+                                <i data-lucide="plus" class="w-4 h-4 stroke-[2.5]"></i>
+                            </button>
+                        </div>
+
+                        <div class="p-3.5 space-y-2.5 flex-1 max-h-[370px] overflow-y-auto">
+                            ${rowsHTML}
+                        </div>
+
+                        <div class="px-4 py-3 bg-slate-50 border-t-2 border-slate-100 flex items-center justify-between gap-2">
+                            <div>
+                                <span class="text-[11px] font-extrabold text-slate-600 block">Sub-Total (${items.length} catatan)</span>
+                                <span class="text-xs font-extrabold text-blue-600">${formatRupiah(subCalc.totalRupiah)}</span>
+                            </div>
+                            <span class="font-display font-extrabold text-sm text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl border-2 border-blue-200">
+                                ${subTotalPcs.toLocaleString('id-ID')} Pcs
+                            </span>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function renderHomeCatalogList() {
+            const listEl = document.getElementById('home-jajan-catalog-list');
+            const totalBadge = document.getElementById('quick-list-total-pcs');
+            if (!listEl || !totalBadge) return;
+
+            const monthFilter = document.getElementById('filter-jurnal-month').value;
+            const sourceRecords = monthFilter === 'ALL'
+                ? jajanRecords
+                : jajanRecords.filter(r => r.date.startsWith(monthFilter));
+
+            const grouped = {};
+            let grandTotalPcs = 0;
+
+            sourceRecords.forEach(item => {
+                const key = item.nama.trim().toLowerCase();
+                const qty = Number(item.jumlah) || 0;
+                grandTotalPcs += qty;
+                if (!grouped[key]) {
+                    grouped[key] = {
+                        name: item.nama.trim(),
+                        totalPcs: 0,
+                        count: 0
+                    };
+                }
+                grouped[key].totalPcs += qty;
+                grouped[key].count += 1;
+            });
+
+            totalBadge.textContent = `${grandTotalPcs.toLocaleString('id-ID')} Pcs`;
+
+            const items = Object.values(grouped).sort((a, b) => b.totalPcs - a.totalPcs);
+
+            if (items.length === 0) {
+                listEl.innerHTML = `
+                    <div class="p-6 text-center text-xs font-extrabold text-slate-600">
+                        Belum ada daftar jajan tercatat. Gunakan form di atas untuk menambah stok jajan.
+                    </div>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = items.map((it, idx) => {
+                const calc = calculateValueFrom100Pcs(it.totalPcs);
+                return `
+                    <button type="button" onclick="prefillQuickJajan('${escapeHTML(it.name)}')" class="w-full p-4 hover:bg-green-50/50 transition flex items-center justify-between gap-3 text-left">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <span class="w-9 h-9 rounded-xl bg-green-50 border-2 border-green-200 text-green-600 flex items-center justify-center shrink-0">
+                                <i data-lucide="cookie" class="w-4 h-4 text-green-600 stroke-[2.5]"></i>
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-sm font-extrabold text-slate-900 truncate">
+                                    <span class="text-green-700 mr-1">${idx + 1}.</span>${escapeHTML(it.name)}
+                                </p>
+                                <span class="text-[11px] font-bold text-slate-500">
+                                    ${it.count}x input • Estimasi ${formatRupiah(calc.totalRupiah)}
+                                </span>
+                            </div>
+                        </div>
+                        <span class="px-3 py-1.5 rounded-xl bg-green-50 text-green-700 border-2 border-green-200 font-display font-extrabold text-xs shrink-0">
+                            ${it.totalPcs.toLocaleString('id-ID')} Pcs
+                        </span>
+                    </button>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function prefillQuickJajan(name) {
+            const input = document.getElementById('quick-nama');
+            if (!input) return;
+            input.value = name;
+            input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => document.getElementById('quick-jumlah').focus(), 200);
+            showToast(`"${name}" dipilih untuk input cepat`);
+        }
+
+        function setRecapFilter(mode) {
+            recapFilterMode = mode;
+
+            document.querySelectorAll('.recap-mode-btn').forEach(btn => {
+                btn.classList.remove('bg-blue-600', 'text-white', 'border-blue-600');
+                btn.classList.add('bg-white', 'text-slate-800', 'border-slate-200');
+                const svg = btn.querySelector('svg');
+                if (svg) svg.classList.add('text-blue-600');
+            });
+
+            const activeBtn = document.getElementById(`recap-btn-${mode}`);
+            activeBtn.classList.remove('bg-white', 'text-slate-800', 'border-slate-200');
+            activeBtn.classList.add('bg-blue-600', 'text-white', 'border-blue-600');
+            const activeSvg = activeBtn.querySelector('svg');
+            if (activeSvg) activeSvg.classList.remove('text-blue-600');
+
+            document.getElementById('recap-sub-month').classList.toggle('hidden', mode !== 'month');
+            document.getElementById('recap-sub-range').classList.toggle('hidden', mode !== 'range');
+
+            if (mode === 'range') {
+                const startEl = document.getElementById('recap-date-start');
+                const endEl = document.getElementById('recap-date-end');
+                if (!startEl.value && jajanRecords.length > 0) {
+                    const sorted = jajanRecords.map(r => r.date).sort();
+                    startEl.value = sorted[0];
+                    endEl.value = sorted[sorted.length - 1];
+                }
+            }
+
+            renderRecapView();
+        }
+
+        function getFilteredRecapData() {
+            if (recapFilterMode === 'all') return jajanRecords;
+            if (recapFilterMode === 'month') {
+                const ym = document.getElementById('recap-select-month').value;
+                return jajanRecords.filter(r => r.date.startsWith(ym));
+            }
+            if (recapFilterMode === 'range') {
+                const s = document.getElementById('recap-date-start').value;
+                const e = document.getElementById('recap-date-end').value;
+                return jajanRecords.filter(r => {
+                    if (s && r.date < s) return false;
+                    if (e && r.date > e) return false;
+                    return true;
+                });
+            }
+            return jajanRecords;
+        }
+
+        function renderRecapView() {
+            const filtered = getFilteredRecapData();
+            const searchQuery = document.getElementById('recap-search-input').value.trim().toLowerCase();
+
+            const allTimePcs = jajanRecords.reduce((acc, r) => acc + Number(r.jumlah), 0);
+            document.getElementById('tab-total-pill').textContent = allTimePcs.toLocaleString('id-ID');
+
+            const totalPcs = filtered.reduce((acc, r) => acc + Number(r.jumlah), 0);
+            const calc = calculateValueFrom100Pcs(totalPcs);
+
+            document.getElementById('summary-total-pcs').textContent = calc.cleanPcs.toLocaleString('id-ID');
+            document.getElementById('summary-paket-info').textContent = `${calc.jumlahPaket100.toLocaleString('id-ID')} paket (100 pcs) + sisa ${calc.sisaPcs} pcs`;
+            document.getElementById('summary-total-rupiah').textContent = formatRupiah(calc.totalRupiah);
+            document.getElementById('summary-formula-detail').textContent = `(${calc.cleanPcs.toLocaleString('id-ID')} ÷ 100) × Rp 15.000`;
+            document.getElementById('breakdown-text').textContent = `${calc.jumlahPaket100} paket × Rp 15.000 (${formatRupiah(calc.rupiahPaket)}) + ${calc.sisaPcs} pcs sisa (${formatRupiah(calc.rupiahSisa)}) = ${formatRupiah(calc.totalRupiah)}`;
+
+            const mapByJajan = {};
+            filtered.forEach(item => {
+                const key = item.nama.trim().toLowerCase();
+                if (!mapByJajan[key]) {
+                    mapByJajan[key] = {
+                        displayName: item.nama.trim(),
+                        totalPcs: 0,
+                        entryCount: 0,
+                        dates: new Set()
+                    };
+                }
+                mapByJajan[key].totalPcs += Number(item.jumlah);
+                mapByJajan[key].entryCount += 1;
+                mapByJajan[key].dates.add(item.date);
+            });
+
+            let groupedList = Object.values(mapByJajan).sort((a, b) => b.totalPcs - a.totalPcs);
+            if (searchQuery) {
+                groupedList = groupedList.filter(g => g.displayName.toLowerCase().includes(searchQuery));
+            }
+
+            const listContainer = document.getElementById('recap-items-list');
+
+            if (groupedList.length === 0) {
+                listContainer.innerHTML = `
+                    <div class="p-8 text-center">
+                        <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-2.5">
+                            <i data-lucide="inbox" class="w-6 h-6 stroke-[2.5]"></i>
+                        </div>
+                        <p class="text-sm font-extrabold text-slate-900">Belum ada stok jajan untuk dihitung</p>
+                        <p class="text-xs font-bold text-slate-600 mt-0.5">Tambahkan catatan jajan pada tab Jurnal Harian.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            listContainer.innerHTML = groupedList.map((g, idx) => {
+                const itemCalc = calculateValueFrom100Pcs(g.totalPcs);
+                const sortedDates = Array.from(g.dates).sort((a, b) => b.localeCompare(a));
+                const datePreview = sortedDates.map(d => {
+                    const p = getDateParts(d);
+                    return `${p.tanggal} ${p.bulan.slice(0, 3)} ${p.tahun}`;
+                }).join(', ');
+
+                return `
+                    <div class="p-4 sm:px-5 hover:bg-green-50/40 transition flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-2xl bg-green-50 border-2 border-green-200 text-green-600 font-display font-extrabold text-xs flex items-center justify-center shrink-0">
+                                <i data-lucide="package-check" class="w-5 h-5 text-green-600 stroke-[2.5]"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h4 class="font-display font-extrabold text-base text-slate-900 truncate">
+                                    <span class="text-green-700 mr-1">#${idx + 1}</span>${escapeHTML(g.displayName)}
+                                </h4>
+                                <p class="text-[11px] font-bold text-slate-600 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-green-700 font-extrabold">${sortedDates.length} tanggal (${g.entryCount}x catat)</span>
+                                    <span class="text-slate-300">•</span>
+                                    <span class="truncate max-w-[200px] sm:max-w-md">${datePreview}</span>
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="px-3 py-1.5 rounded-xl bg-slate-100 border-2 border-slate-200 text-slate-900 font-display font-extrabold text-xs">
+                                ${g.totalPcs.toLocaleString('id-ID')} Pcs
+                            </span>
+                            <span class="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-display font-extrabold text-xs sm:text-sm shadow-xs">
+                                ${formatRupiah(itemCalc.totalRupiah)}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function refreshMonthDropdowns() {
+            const months = new Set();
+            months.add(activeDate.slice(0, 7));
+            jajanRecords.forEach(r => months.add(r.date.slice(0, 7)));
+            const sorted = Array.from(months).sort((a, b) => b.localeCompare(a));
+
+            const jurnalSel = document.getElementById('filter-jurnal-month');
+            const prevJurnal = jurnalSel.value;
+            jurnalSel.innerHTML = `<option value="ALL">Semua Bulan & Tahun</option>` +
+                sorted.map(ym => `<option value="${ym}">${formatMonthLabel(ym)}</option>`).join('');
+            if (sorted.includes(prevJurnal)) jurnalSel.value = prevJurnal;
+
+            const recapSel = document.getElementById('recap-select-month');
+            const prevRecap = recapSel.value;
+            recapSel.innerHTML = sorted.map(ym => `<option value="${ym}">${formatMonthLabel(ym)}</option>`).join('');
+            if (sorted.includes(prevRecap)) recapSel.value = prevRecap;
+        }
+
+        function refreshJajanSuggestions() {
+            const datalist = document.getElementById('jajan-history-list');
+            const uniqueNames = Array.from(new Set(jajanRecords.map(r => r.nama.trim()))).sort();
+            datalist.innerHTML = uniqueNames.map(n => `<option value="${escapeHTML(n)}">`).join('');
+        }
+
+        function copyReportToClipboard() {
+            const filtered = getFilteredRecapData();
+            if (filtered.length === 0) {
+                showToast('Belum ada data jajan untuk disalin');
+                return;
+            }
+
+            const totalPcs = filtered.reduce((acc, r) => acc + Number(r.jumlah), 0);
+            const calc = calculateValueFrom100Pcs(totalPcs);
+
+            const mapByJajan = {};
+            filtered.forEach(r => {
+                const k = r.nama.trim().toLowerCase();
+                if (!mapByJajan[k]) mapByJajan[k] = { name: r.nama.trim(), pcs: 0 };
+                mapByJajan[k].pcs += Number(r.jumlah);
+            });
+
+            const sortedItems = Object.values(mapByJajan).sort((a, b) => b.pcs - a.pcs);
+
+            let text = `*LAPORAN JURNAL STOK JAJAN*\n`;
+            if (recapFilterMode === 'all') {
+                text += `Periode: Semua Waktu\n`;
+            } else if (recapFilterMode === 'month') {
+                text += `Periode: ${formatMonthLabel(document.getElementById('recap-select-month').value)}\n`;
+            } else {
+                text += `Periode: ${document.getElementById('recap-date-start').value} s/d ${document.getElementById('recap-date-end').value}\n`;
+            }
+            text += `Patokan: 100 Pcs = Rp 15.000\n`;
+            text += `--------------------------------\n`;
+
+            sortedItems.forEach((it, idx) => {
+                const c = calculateValueFrom100Pcs(it.pcs);
+                text += `${idx + 1}. ${it.name} : *${it.pcs} pcs* (${formatRupiah(c.totalRupiah)})\n`;
+            });
+
+            text += `--------------------------------\n`;
+            text += `*TOTAL STOK JAJAN : ${calc.cleanPcs.toLocaleString('id-ID')} Pcs*\n`;
+            text += `Rincian : ${calc.jumlahPaket100} paket (100 pcs) + sisa ${calc.sisaPcs} pcs\n`;
+            text += `*TOTAL NILAI RUPIAH : ${formatRupiah(calc.totalRupiah)}*`;
+
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast('Laporan stok jajan berhasil disalin!');
+            } catch (e) {
+                showToast('Gagal menyalin laporan');
+            }
+            document.body.removeChild(ta);
+        }
+
+        function openBackupModal() {
+            const modal = document.getElementById('backup-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeBackupModal() {
+            const modal = document.getElementById('backup-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function exportBackupJSON() {
+            const dataStr = JSON.stringify(jajanRecords, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `backup-jurnal-stok-jajan-${getTodayISO()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('File backup berhasil diunduh');
+        }
+
+        function importBackupJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (Array.isArray(parsed)) {
+                        jajanRecords = parsed;
+                        saveToStorage();
+                        closeBackupModal();
+                        showToast('Data jurnal berhasil dipulihkan');
+                    } else {
+                        showToast('Format file backup tidak valid');
+                    }
+                } catch (err) {
+                    showToast('Gagal membaca file backup');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function loadSampleJajanData() {
+            seedExampleData();
+            closeBackupModal();
+            showToast('Contoh data jurnal jajan dimuat');
+        }
+
+        function confirmResetAll() {
+            closeBackupModal();
+            const modal = document.getElementById('confirm-modal');
+            document.getElementById('confirm-title').textContent = 'Hapus Semua Data Jajan?';
+            document.getElementById('confirm-desc').textContent = 'Semua catatan jajan dari seluruh tanggal akan dihapus permanen.';
+            document.getElementById('confirm-yes-btn').onclick = () => {
+                jajanRecords = [];
+                saveToStorage();
+                closeConfirmModal();
+                showToast('Semua data jajan dikosongkan');
+            };
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = msg;
+            toast.classList.remove('opacity-0', '-translate-y-2');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                toast.classList.remove('opacity-100', 'translate-y-0');
+            }, 2500);
+        }
+
+        function escapeHTML(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
