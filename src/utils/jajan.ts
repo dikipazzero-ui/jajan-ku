@@ -1,8 +1,17 @@
-import type { CalculationResult, JajanRecord, RecapFilterMode } from '../types';
+import type {
+  CalculationResult,
+  JajanRecord,
+  PriceMap,
+  RecapFilterMode,
+  SnackPriceTier,
+  TierSummaryTotals,
+} from '../types';
 
 export const STORAGE_KEY = 'jurnal_stok_jajan_v1';
+export const PRICE_MAP_KEY = 'jurnal_stok_jajan_prices_v1';
 export const SEEDED_KEY = 'jurnal_jajan_seeded';
-export const HARGA_PER_100_PCS = 15000;
+export const HARGA_PER_100_PCS: SnackPriceTier = 15000;
+export const HARGA_PER_100_SPESIAL: SnackPriceTier = 18000;
 
 export const HARI_ID = [
   'Minggu',
@@ -28,6 +37,24 @@ export const BULAN_ID = [
   'November',
   'Desember',
 ] as const;
+
+export function normalizeSnackKey(nama: string): string {
+  return nama.trim().toLowerCase();
+}
+
+export function normalizePriceTier(val: unknown): SnackPriceTier {
+  return Number(val) === HARGA_PER_100_SPESIAL ? HARGA_PER_100_SPESIAL : HARGA_PER_100_PCS;
+}
+
+export function getSnackPriceTier(
+  nama: string,
+  priceMap: PriceMap,
+  fallback?: unknown,
+): SnackPriceTier {
+  const key = normalizeSnackKey(nama);
+  if (key && priceMap[key]) return normalizePriceTier(priceMap[key]);
+  return normalizePriceTier(fallback);
+}
 
 export function getTodayISO(): string {
   const now = new Date();
@@ -80,13 +107,17 @@ export function formatMonthLabel(ymStr: string): string {
   return `${BULAN_ID[m - 1]} ${y}`;
 }
 
-export function calculateValueFrom100Pcs(totalPcs: number): CalculationResult {
+export function calculateValueFrom100Pcs(
+  totalPcs: number,
+  hargaPer100: SnackPriceTier = HARGA_PER_100_PCS,
+): CalculationResult {
   const cleanPcs = Math.max(0, Math.round(Number(totalPcs) || 0));
-  const totalRupiah = Math.round((cleanPcs * HARGA_PER_100_PCS) / 100);
+  const rate = normalizePriceTier(hargaPer100);
+  const totalRupiah = Math.round((cleanPcs * rate) / 100);
   const jumlahPaket100 = Math.floor(cleanPcs / 100);
   const sisaPcs = cleanPcs % 100;
-  const rupiahPaket = jumlahPaket100 * HARGA_PER_100_PCS;
-  const rupiahSisa = Math.round((sisaPcs * HARGA_PER_100_PCS) / 100);
+  const rupiahPaket = jumlahPaket100 * rate;
+  const rupiahSisa = Math.round((sisaPcs * rate) / 100);
 
   return {
     cleanPcs,
@@ -95,6 +126,35 @@ export function calculateValueFrom100Pcs(totalPcs: number): CalculationResult {
     sisaPcs,
     rupiahPaket,
     rupiahSisa,
+    hargaPer100: rate,
+  };
+}
+
+export function calculateTotalsByTier(
+  records: JajanRecord[],
+  priceMap: PriceMap,
+): TierSummaryTotals {
+  let pcs15 = 0;
+  let pcs18 = 0;
+
+  for (const r of records) {
+    const qty = Math.max(0, Number(r.jumlah) || 0);
+    const tier = getSnackPriceTier(r.nama, priceMap, r.hargaPer100);
+    if (tier === HARGA_PER_100_SPESIAL) {
+      pcs18 += qty;
+    } else {
+      pcs15 += qty;
+    }
+  }
+
+  const tier15 = calculateValueFrom100Pcs(pcs15, HARGA_PER_100_PCS);
+  const tier18 = calculateValueFrom100Pcs(pcs18, HARGA_PER_100_SPESIAL);
+
+  return {
+    tier15,
+    tier18,
+    grandTotalPcs: tier15.cleanPcs + tier18.cleanPcs,
+    grandTotalRupiah: tier15.totalRupiah + tier18.totalRupiah,
   };
 }
 
@@ -106,18 +166,25 @@ export function formatNumber(value: number): string {
   return Math.round(Number(value) || 0).toLocaleString('id-ID');
 }
 
-export function buildExampleData(): JajanRecord[] {
+export function buildExampleData(): { records: JajanRecord[]; priceMap: PriceMap } {
   const today = getTodayISO();
   const yesterday = shiftISO(today, -1);
   const twoDaysAgo = shiftISO(today, -2);
 
-  return [
-    { id: 'j1', date: today, nama: 'Basreng Daun Jeruk', jumlah: 120, time: '08:15' },
-    { id: 'j2', date: today, nama: 'Makaroni Bantet Pedas', jumlah: 80, time: '09:30' },
-    { id: 'j3', date: yesterday, nama: 'Keripik Kaca Original', jumlah: 150, time: '10:00' },
-    { id: 'j4', date: yesterday, nama: 'Basreng Daun Jeruk', jumlah: 50, time: '13:45' },
-    { id: 'j5', date: twoDaysAgo, nama: 'Usus Crispy Balado', jumlah: 100, time: '11:20' },
+  const records: JajanRecord[] = [
+    { id: 'j1', date: today, nama: 'Basreng Daun Jeruk', jumlah: 120, time: '08:15', hargaPer100: 15000 },
+    { id: 'j2', date: today, nama: 'Makaroni Bantet Pedas', jumlah: 80, time: '09:30', hargaPer100: 15000 },
+    { id: 'j3', date: yesterday, nama: 'Keripik Kaca Original', jumlah: 150, time: '10:00', hargaPer100: 18000 },
+    { id: 'j4', date: yesterday, nama: 'Basreng Daun Jeruk', jumlah: 50, time: '13:45', hargaPer100: 15000 },
+    { id: 'j5', date: twoDaysAgo, nama: 'Usus Crispy Balado', jumlah: 100, time: '11:20', hargaPer100: 18000 },
   ];
+
+  const priceMap: PriceMap = {
+    'keripik kaca original': 18000,
+    'usus crispy balado': 18000,
+  };
+
+  return { records, priceMap };
 }
 
 export function loadRecordsFromStorage(): JajanRecord[] {
@@ -130,6 +197,31 @@ export function loadRecordsFromStorage(): JajanRecord[] {
   } catch {
     return [];
   }
+}
+
+export function loadPriceMapFromStorage(): PriceMap {
+  try {
+    const raw = localStorage.getItem(PRICE_MAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return sanitizePriceMap(parsed as Record<string, unknown>);
+  } catch {
+    return {};
+  }
+}
+
+export function sanitizePriceMap(raw: Record<string, unknown>): PriceMap {
+  const result: PriceMap = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = normalizeSnackKey(k);
+    if (!key) continue;
+    const tier = normalizePriceTier(v);
+    if (tier === HARGA_PER_100_SPESIAL) {
+      result[key] = HARGA_PER_100_SPESIAL;
+    }
+  }
+  return result;
 }
 
 export function sanitizeRecords(rawList: unknown[]): JajanRecord[] {
@@ -147,6 +239,7 @@ export function sanitizeRecords(rawList: unknown[]): JajanRecord[] {
       nama,
       jumlah,
       time: typeof obj.time === 'string' && obj.time ? obj.time : 'Tercatat',
+      hargaPer100: obj.hargaPer100 ? normalizePriceTier(obj.hargaPer100) : undefined,
     });
   }
   return valid;
@@ -161,24 +254,35 @@ export function saveRecordsToStorage(records: JajanRecord[]): boolean {
   }
 }
 
+export function savePriceMapToStorage(priceMap: PriceMap): boolean {
+  try {
+    localStorage.setItem(PRICE_MAP_KEY, JSON.stringify(priceMap));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function buildReportText(
   records: JajanRecord[],
+  priceMap: PriceMap,
   filterMode: RecapFilterMode,
   selectedMonth: string,
   rangeStart: string,
   rangeEnd: string,
 ): string {
-  const totalPcs = records.reduce((acc, r) => acc + Number(r.jumlah), 0);
-  const calc = calculateValueFrom100Pcs(totalPcs);
+  const totals = calculateTotalsByTier(records, priceMap);
 
-  const mapByJajan = new Map<string, { name: string; pcs: number }>();
+  const mapByJajan = new Map<string, { name: string; pcs: number; tier: SnackPriceTier }>();
   for (const r of records) {
-    const k = r.nama.trim().toLowerCase();
+    const k = normalizeSnackKey(r.nama);
+    const tier = getSnackPriceTier(r.nama, priceMap, r.hargaPer100);
     const existing = mapByJajan.get(k);
     if (existing) {
       existing.pcs += Number(r.jumlah);
+      existing.tier = tier;
     } else {
-      mapByJajan.set(k, { name: r.nama.trim(), pcs: Number(r.jumlah) });
+      mapByJajan.set(k, { name: r.nama.trim(), pcs: Number(r.jumlah), tier });
     }
   }
 
@@ -192,18 +296,28 @@ export function buildReportText(
   } else {
     lines.push(`Periode: ${rangeStart || '-'} s/d ${rangeEnd || '-'}`);
   }
-  lines.push('Patokan: 100 Pcs = Rp 15.000');
+  lines.push('Patokan: Rp 15.000 & Rp 18.000 / 100 Pcs');
   lines.push('--------------------------------');
 
   sortedItems.forEach((it, idx) => {
-    const c = calculateValueFrom100Pcs(it.pcs);
-    lines.push(`${idx + 1}. ${it.name} : *${formatNumber(it.pcs)} pcs* (${formatRupiah(c.totalRupiah)})`);
+    const c = calculateValueFrom100Pcs(it.pcs, it.tier);
+    const rateTag = it.tier === HARGA_PER_100_SPESIAL ? ' [18rb/100]' : ' [15rb/100]';
+    lines.push(`${idx + 1}. ${it.name}${rateTag} : *${formatNumber(it.pcs)} pcs* (${formatRupiah(c.totalRupiah)})`);
   });
 
   lines.push('--------------------------------');
-  lines.push(`*TOTAL STOK JAJAN : ${formatNumber(calc.cleanPcs)} Pcs*`);
-  lines.push(`Rincian : ${formatNumber(calc.jumlahPaket100)} paket (100 pcs) + sisa ${calc.sisaPcs} pcs`);
-  lines.push(`*TOTAL NILAI RUPIAH : ${formatRupiah(calc.totalRupiah)}*`);
+  if (totals.tier15.cleanPcs > 0) {
+    lines.push(
+      `Subtotal Rp 15.000/100 : ${formatNumber(totals.tier15.cleanPcs)} pcs = ${formatRupiah(totals.tier15.totalRupiah)}`,
+    );
+  }
+  if (totals.tier18.cleanPcs > 0) {
+    lines.push(
+      `Subtotal Rp 18.000/100 : ${formatNumber(totals.tier18.cleanPcs)} pcs = ${formatRupiah(totals.tier18.totalRupiah)}`,
+    );
+  }
+  lines.push(`*TOTAL STOK JAJAN : ${formatNumber(totals.grandTotalPcs)} Pcs*`);
+  lines.push(`*TOTAL NILAI RUPIAH : ${formatRupiah(totals.grandTotalRupiah)}*`);
 
   return lines.join('\n');
 }

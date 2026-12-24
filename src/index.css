@@ -225,7 +225,6 @@
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
-    transition: background-color 0.32s ease, color 0.25s ease;
   }
 
   body {
@@ -236,7 +235,12 @@
     min-height: 100dvh;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    transition: background-color 0.32s ease, color 0.25s ease;
+  }
+
+  html.theme-switching,
+  html.theme-switching body,
+  html.theme-switching * {
+    transition: background-color 0.28s ease, color 0.22s ease, border-color 0.25s ease;
   }
 
   h1, h2, h3, h4 {

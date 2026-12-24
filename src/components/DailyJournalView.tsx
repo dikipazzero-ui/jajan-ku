@@ -14,22 +14,29 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import type { JajanRecord } from '../types';
+import type { JajanRecord, PriceMap, SnackPriceTier } from '../types';
 import type { ThemeId } from '../themes';
 import {
+  HARGA_PER_100_PCS,
+  HARGA_PER_100_SPESIAL,
+  calculateTotalsByTier,
   calculateValueFrom100Pcs,
   formatFullDateID,
   formatMonthLabel,
   formatNumber,
   formatRupiah,
   getDateParts,
+  getSnackPriceTier,
   getTodayISO,
+  normalizeSnackKey,
 } from '../utils/jajan';
 import { AnimatedNumber } from './AnimatedNumber';
+import { PriceTierToggle } from './PriceTierToggle';
 import { ThemeAccentIcon, ThemeEmblem } from './ThemeIcons';
 
 interface DailyJournalViewProps {
   records: JajanRecord[];
+  priceMap: PriceMap;
   activeDate: string;
   monthFilter: string;
   monthOptions: string[];
@@ -39,7 +46,8 @@ interface DailyJournalViewProps {
   onShiftActiveDate: (delta: number) => void;
   onGoToToday: () => void;
   onMonthFilterChange: (value: string) => void;
-  onQuickAdd: (nama: string, jumlah: number) => void;
+  onQuickAdd: (nama: string, jumlah: number, hargaPer100: SnackPriceTier) => void;
+  onToggleSnackPrice: (nama: string, nextTier: SnackPriceTier) => void;
   onOpenAddModalForDate: (date: string) => void;
   onEditRecord: (record: JajanRecord) => void;
   onRequestDeleteRecord: (record: JajanRecord) => void;
@@ -49,6 +57,7 @@ interface DailyJournalViewProps {
 
 export function DailyJournalView({
   records,
+  priceMap,
   activeDate,
   monthFilter,
   monthOptions,
@@ -59,6 +68,7 @@ export function DailyJournalView({
   onGoToToday,
   onMonthFilterChange,
   onQuickAdd,
+  onToggleSnackPrice,
   onOpenAddModalForDate,
   onEditRecord,
   onRequestDeleteRecord,
@@ -67,6 +77,8 @@ export function DailyJournalView({
 }: DailyJournalViewProps) {
   const [nama, setNama] = useState('');
   const [jumlah, setJumlah] = useState('');
+  const [hargaPer100, setHargaPer100] = useState<SnackPriceTier>(HARGA_PER_100_PCS);
+  const [tierTouched, setTierTouched] = useState(false);
   const namaInputRef = useRef<HTMLInputElement>(null);
   const jumlahInputRef = useRef<HTMLInputElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -89,20 +101,25 @@ export function DailyJournalView({
   }, [records, monthFilter, activeDate]);
 
   const { catalogItems, grandTotalPcs, maxItemPcs } = useMemo(() => {
-    const grouped = new Map<string, { name: string; totalPcs: number; count: number }>();
+    const grouped = new Map<
+      string,
+      { name: string; totalPcs: number; count: number; tier: SnackPriceTier }
+    >();
     let total = 0;
 
     for (const item of records) {
       if (monthFilter !== 'ALL' && !item.date.startsWith(monthFilter)) continue;
-      const key = item.nama.trim().toLowerCase();
+      const key = normalizeSnackKey(item.nama);
       const qty = Number(item.jumlah) || 0;
+      const tier = getSnackPriceTier(item.nama, priceMap, item.hargaPer100);
       total += qty;
       const existing = grouped.get(key);
       if (existing) {
         existing.totalPcs += qty;
         existing.count += 1;
+        existing.tier = tier;
       } else {
-        grouped.set(key, { name: item.nama.trim(), totalPcs: qty, count: 1 });
+        grouped.set(key, { name: item.nama.trim(), totalPcs: qty, count: 1, tier });
       }
     }
 
@@ -112,21 +129,35 @@ export function DailyJournalView({
       grandTotalPcs: total,
       maxItemPcs: items[0]?.totalPcs ?? 1,
     };
-  }, [records, monthFilter]);
+  }, [records, priceMap, monthFilter]);
+
+  const handleNamaChange = (val: string) => {
+    setNama(val);
+    const key = normalizeSnackKey(val);
+    if (!tierTouched) {
+      setHargaPer100(getSnackPriceTier(val, priceMap));
+    } else if (key && priceMap[key]) {
+      setHargaPer100(priceMap[key]);
+    }
+  };
 
   const handleQuickSubmit = (e: FormEvent) => {
     e.preventDefault();
     const cleanName = nama.trim();
     const qty = parseInt(jumlah, 10);
     if (!cleanName || Number.isNaN(qty) || qty <= 0) return;
-    onQuickAdd(cleanName, qty);
+    onQuickAdd(cleanName, qty, hargaPer100);
     setNama('');
     setJumlah('');
+    setHargaPer100(HARGA_PER_100_PCS);
+    setTierTouched(false);
     namaInputRef.current?.focus();
   };
 
-  const handlePrefill = (itemName: string) => {
+  const handlePrefill = (itemName: string, tier: SnackPriceTier) => {
     setNama(itemName);
+    setHargaPer100(tier);
+    setTierTouched(true);
     namaInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setTimeout(() => jumlahInputRef.current?.focus(), 200);
     onPrefillFeedback(itemName);
@@ -149,7 +180,7 @@ export function DailyJournalView({
   return (
     <div className="space-y-6">
       {/* Unified Date Controller & Quick Entry Card */}
-      <section className="bg-surface rounded-3xl p-4 sm:p-6 border border-line shadow-soft transition-colors duration-300">
+      <section className="bg-surface rounded-3xl p-4 sm:p-6 border border-line shadow-soft">
         {/* Date Navigation Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 pb-5 border-b border-line">
           <div className="flex items-center gap-3 min-w-0">
@@ -228,7 +259,7 @@ export function DailyJournalView({
         {/* Quick Entry Form */}
         <form onSubmit={handleQuickSubmit} className="pt-5">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
-            <div className="sm:col-span-6">
+            <div className="sm:col-span-5">
               <label
                 htmlFor="quick-nama"
                 className="block text-xs font-semibold text-ink-secondary mb-1.5"
@@ -240,9 +271,9 @@ export function DailyJournalView({
                 id="quick-nama"
                 type="text"
                 value={nama}
-                onChange={(e) => setNama(e.target.value)}
+                onChange={(e) => handleNamaChange(e.target.value)}
                 list="jajan-history-datalist"
-                placeholder="Contoh: Basreng Pedas, Makaroni, Keripik..."
+                placeholder="Contoh: Basreng Pedas, Keripik Kaca..."
                 required
                 autoComplete="off"
                 className="theme-input w-full h-11 px-4 rounded-xl bg-input border border-line text-sm font-medium text-ink placeholder:text-ink-muted/75 focus:bg-surface focus:outline-none transition"
@@ -254,7 +285,7 @@ export function DailyJournalView({
               </datalist>
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-2">
               <label
                 htmlFor="quick-jumlah"
                 className="block text-xs font-semibold text-ink-secondary mb-1.5"
@@ -271,18 +302,33 @@ export function DailyJournalView({
                 min={1}
                 step={1}
                 required
-                className="theme-input w-full h-11 px-4 rounded-xl bg-input border border-line text-sm font-semibold tabular-nums text-ink placeholder:text-ink-muted/75 focus:bg-surface focus:outline-none transition"
+                className="theme-input w-full h-11 px-3.5 rounded-xl bg-input border border-line text-sm font-semibold tabular-nums text-ink placeholder:text-ink-muted/75 focus:bg-surface focus:outline-none transition"
               />
             </div>
 
             <div className="sm:col-span-3">
+              <span className="block text-xs font-semibold text-ink-secondary mb-1.5">
+                Harga / 100 pcs
+              </span>
+              <PriceTierToggle
+                value={hargaPer100}
+                onChange={(tier) => {
+                  setHargaPer100(tier);
+                  setTierTouched(true);
+                }}
+                layoutId="quick-add-price-tier"
+                compact
+              />
+            </div>
+
+            <div className="sm:col-span-2">
               <motion.button
                 whileTap={{ scale: 0.97 }}
                 type="submit"
-                className="w-full h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                className="w-full h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-semibold text-sm shadow-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-4 h-4" strokeWidth={2.6} />
-                <span>Catat Jajan</span>
+                <span>Catat</span>
               </motion.button>
             </div>
           </div>
@@ -363,8 +409,7 @@ export function DailyJournalView({
                 const parts = getDateParts(dateStr);
                 const isSelected = dateStr === activeDate;
                 const isToday = dateStr === todayISO;
-                const subTotalPcs = items.reduce((sum, it) => sum + Number(it.jumlah), 0);
-                const subCalc = calculateValueFrom100Pcs(subTotalPcs);
+                const dayTotals = calculateTotalsByTier(items, priceMap);
 
                 return (
                   <motion.article
@@ -375,7 +420,7 @@ export function DailyJournalView({
                     exit={{ opacity: 0, scale: 0.95 }}
                     transition={{ type: 'spring', stiffness: 380, damping: 32 }}
                     data-col-date={dateStr}
-                    className={`date-column-card bg-surface rounded-3xl border flex flex-col overflow-hidden transition-all duration-250 ${
+                    className={`date-column-card bg-surface rounded-3xl border flex flex-col overflow-hidden ${
                       isSelected
                         ? 'theme-col-active'
                         : 'border-line shadow-soft hover:border-line-strong'
@@ -464,56 +509,74 @@ export function DailyJournalView({
                       ) : (
                         <ul className="divide-y divide-line">
                           <AnimatePresence initial={false}>
-                            {items.map((item, idx) => (
-                              <motion.li
-                                key={item.id}
-                                layout
-                                initial={{ opacity: 0, x: -10 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, x: 16, height: 0 }}
-                                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                                className="py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-2 group"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-sm font-semibold text-ink truncate">
-                                    <span className="text-ink-muted font-medium tabular-nums mr-1.5 text-xs">
-                                      {idx + 1}.
-                                    </span>
-                                    {item.nama}
-                                  </p>
-                                  <p className="text-xs text-ink-muted mt-0.5 tabular-nums flex items-center gap-1.5">
-                                    <span>{item.time || 'Tercatat'}</span>
-                                    <span aria-hidden="true" className="opacity-45">
-                                      ·
-                                    </span>
-                                    <span className="font-semibold text-accent-soft-fg">
-                                      {formatNumber(item.jumlah)} pcs
-                                    </span>
-                                  </p>
-                                </div>
+                            {items.map((item, idx) => {
+                              const itemTier = getSnackPriceTier(
+                                item.nama,
+                                priceMap,
+                                item.hargaPer100,
+                              );
+                              const isSpecial = itemTier === HARGA_PER_100_SPESIAL;
+                              return (
+                                <motion.li
+                                  key={item.id}
+                                  layout
+                                  initial={{ opacity: 0, x: -10 }}
+                                  animate={{ opacity: 1, x: 0 }}
+                                  exit={{ opacity: 0, x: 16, height: 0 }}
+                                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                                  className="py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-2 group"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-semibold text-ink truncate">
+                                      <span className="text-ink-muted font-medium tabular-nums mr-1.5 text-xs">
+                                        {idx + 1}.
+                                      </span>
+                                      {item.nama}
+                                    </p>
+                                    <p className="text-xs text-ink-muted mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
+                                      <span>{item.time || 'Tercatat'}</span>
+                                      <span aria-hidden="true" className="opacity-45">
+                                        ·
+                                      </span>
+                                      <span className="font-semibold text-accent-soft-fg">
+                                        {formatNumber(item.jumlah)} pcs
+                                      </span>
+                                      {isSpecial && (
+                                        <>
+                                          <span aria-hidden="true" className="opacity-45">
+                                            ·
+                                          </span>
+                                          <span className="font-semibold text-amber-600">
+                                            18rb/100
+                                          </span>
+                                        </>
+                                      )}
+                                    </p>
+                                  </div>
 
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => onEditRecord(item)}
-                                    aria-label={`Edit ${item.nama}`}
-                                    title="Edit"
-                                    className="min-h-[34px] min-w-[34px] rounded-lg text-ink-muted hover:text-accent-soft-fg hover:bg-accent-soft flex items-center justify-center transition-colors cursor-pointer"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" strokeWidth={2.2} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => onRequestDeleteRecord(item)}
-                                    aria-label={`Hapus ${item.nama}`}
-                                    title="Hapus"
-                                    className="min-h-[34px] min-w-[34px] rounded-lg text-ink-muted hover:text-danger-fg hover:bg-danger-bg flex items-center justify-center transition-colors cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" strokeWidth={2.2} />
-                                  </button>
-                                </div>
-                              </motion.li>
-                            ))}
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => onEditRecord(item)}
+                                      aria-label={`Edit ${item.nama}`}
+                                      title="Edit"
+                                      className="min-h-[34px] min-w-[34px] rounded-lg text-ink-muted hover:text-accent-soft-fg hover:bg-accent-soft flex items-center justify-center transition-colors cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" strokeWidth={2.2} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onRequestDeleteRecord(item)}
+                                      aria-label={`Hapus ${item.nama}`}
+                                      title="Hapus"
+                                      className="min-h-[34px] min-w-[34px] rounded-lg text-ink-muted hover:text-danger-fg hover:bg-danger-bg flex items-center justify-center transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" strokeWidth={2.2} />
+                                    </button>
+                                  </div>
+                                </motion.li>
+                              );
+                            })}
                           </AnimatePresence>
                         </ul>
                       )}
@@ -523,11 +586,11 @@ export function DailyJournalView({
                     <div className="px-4 py-3.5 bg-surface-hover/85 border-t border-line flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <span className="text-xs text-ink-muted block tabular-nums">
-                          {items.length} catatan · {formatRupiah(subCalc.totalRupiah)}
+                          {items.length} catatan · {formatRupiah(dayTotals.grandTotalRupiah)}
                         </span>
                       </div>
                       <span className="font-display font-bold text-sm text-accent-soft-fg tabular-nums whitespace-nowrap">
-                        {formatNumber(subTotalPcs)} pcs
+                        {formatNumber(dayTotals.grandTotalPcs)} pcs
                       </span>
                     </div>
                   </motion.article>
@@ -539,7 +602,7 @@ export function DailyJournalView({
       </section>
 
       {/* Catalog Summary List */}
-      <section className="bg-surface rounded-3xl border border-line shadow-soft overflow-hidden transition-colors duration-300">
+      <section className="bg-surface rounded-3xl border border-line shadow-soft overflow-hidden">
         <div className="p-4 sm:p-6 border-b border-line flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-success-bg text-success-fg flex items-center justify-center shrink-0">
@@ -550,7 +613,7 @@ export function DailyJournalView({
                 Daftar Jajan & Jumlah Total
               </h3>
               <p className="text-xs text-ink-muted">
-                Ketuk item untuk isi cepat form di atas
+                Ketuk nama untuk isi cepat · ketuk harga untuk ubah 15rb / 18rb
               </p>
             </div>
           </div>
@@ -564,7 +627,7 @@ export function DailyJournalView({
               onClick={onJumpToCalculator}
               className="min-h-[38px] px-3.5 rounded-xl bg-accent-soft hover:bg-accent-soft-hover text-accent-soft-fg text-xs font-semibold border border-accent-soft-border transition-colors whitespace-nowrap cursor-pointer"
             >
-              Hitung 100 Pcs
+              Hitung Total
             </button>
           </div>
         </div>
@@ -576,17 +639,20 @@ export function DailyJournalView({
         ) : (
           <div className="divide-y divide-line">
             {catalogItems.map((it, idx) => {
-              const calc = calculateValueFrom100Pcs(it.totalPcs);
+              const calc = calculateValueFrom100Pcs(it.totalPcs, it.tier);
+              const isSpecial = it.tier === HARGA_PER_100_SPESIAL;
               const pct = Math.max(4, Math.round((it.totalPcs / maxItemPcs) * 100));
               return (
-                <button
+                <div
                   key={it.name}
-                  type="button"
-                  onClick={() => handlePrefill(it.name)}
-                  className="w-full px-4 sm:px-6 py-4 hover:bg-surface-hover transition-colors flex flex-col gap-2 text-left cursor-pointer group"
+                  className="px-4 sm:px-6 py-4 hover:bg-surface-hover transition-colors flex flex-col gap-2"
                 >
                   <div className="flex items-center justify-between gap-3 w-full">
-                    <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => handlePrefill(it.name, it.tier)}
+                      className="min-w-0 flex-1 text-left cursor-pointer group"
+                    >
                       <p className="text-sm font-semibold text-ink group-hover:text-accent-soft-fg transition-colors truncate">
                         <span className="text-ink-muted font-medium tabular-nums mr-2 text-xs">
                           {idx + 1}.
@@ -596,10 +662,31 @@ export function DailyJournalView({
                       <p className="text-xs text-ink-muted mt-0.5 tabular-nums">
                         {it.count}x input · Estimasi {formatRupiah(calc.totalRupiah)}
                       </p>
+                    </button>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onToggleSnackPrice(
+                            it.name,
+                            isSpecial ? HARGA_PER_100_PCS : HARGA_PER_100_SPESIAL,
+                          )
+                        }
+                        title="Ketuk untuk ubah tarif Rp 15.000 / Rp 18.000 per 100 pcs"
+                        className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold tabular-nums border transition-colors cursor-pointer whitespace-nowrap ${
+                          isSpecial
+                            ? 'bg-amber-100 text-amber-900 border-amber-300/90 hover:bg-amber-200/80'
+                            : 'bg-surface-muted text-ink-secondary border-line hover:text-ink hover:border-line-strong'
+                        }`}
+                      >
+                        {isSpecial ? '18rb/100' : '15rb/100'}
+                      </button>
+
+                      <span className="font-display font-bold text-sm text-success-fg tabular-nums whitespace-nowrap min-w-[64px] text-right">
+                        {formatNumber(it.totalPcs)} pcs
+                      </span>
                     </div>
-                    <span className="font-display font-bold text-sm text-success-fg tabular-nums whitespace-nowrap shrink-0">
-                      {formatNumber(it.totalPcs)} pcs
-                    </span>
                   </div>
 
                   <div className="h-1.5 w-full rounded-full bg-bar-track overflow-hidden">
@@ -608,10 +695,12 @@ export function DailyJournalView({
                       animate={{ scaleX: pct / 100 }}
                       transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
                       style={{ transformOrigin: 'left' }}
-                      className="h-full w-full rounded-full bg-bar-secondary"
+                      className={`h-full w-full rounded-full ${
+                        isSpecial ? 'bg-amber-500' : 'bg-bar-secondary'
+                      }`}
                     />
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

@@ -13,7 +13,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { ConfirmDialogState, JajanRecord } from '../types';
+import type { ConfirmDialogState, JajanRecord, PriceMap, SnackPriceTier } from '../types';
+import { HARGA_PER_100_PCS, getSnackPriceTier } from '../utils/jajan';
+import { PriceTierToggle } from './PriceTierToggle';
 
 interface ModalSheetProps {
   open: boolean;
@@ -104,20 +106,24 @@ interface AddJajanModalProps {
   open: boolean;
   defaultDate: string;
   suggestions: string[];
+  priceMap: PriceMap;
   onClose: () => void;
-  onAdd: (date: string, nama: string, jumlah: number) => void;
+  onAdd: (date: string, nama: string, jumlah: number, hargaPer100: SnackPriceTier) => void;
 }
 
 export function AddJajanModal({
   open,
   defaultDate,
   suggestions,
+  priceMap,
   onClose,
   onAdd,
 }: AddJajanModalProps) {
   const [date, setDate] = useState(defaultDate);
   const [nama, setNama] = useState('');
   const [jumlah, setJumlah] = useState('');
+  const [hargaPer100, setHargaPer100] = useState<SnackPriceTier>(HARGA_PER_100_PCS);
+  const [tierTouched, setTierTouched] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -125,17 +131,31 @@ export function AddJajanModal({
       setDate(defaultDate);
       setNama('');
       setJumlah('');
+      setHargaPer100(HARGA_PER_100_PCS);
+      setTierTouched(false);
       const timer = setTimeout(() => inputRef.current?.focus(), 140);
       return () => clearTimeout(timer);
     }
   }, [open, defaultDate]);
+
+  const handleNameChange = (val: string) => {
+    setNama(val);
+    if (!tierTouched) {
+      setHargaPer100(getSnackPriceTier(val, priceMap));
+    } else if (val.trim()) {
+      const normalized = val.trim().toLowerCase();
+      if (priceMap[normalized]) {
+        setHargaPer100(priceMap[normalized]);
+      }
+    }
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const cleanName = nama.trim();
     const qty = parseInt(jumlah, 10);
     if (!date || !cleanName || Number.isNaN(qty) || qty <= 0) return;
-    onAdd(date, cleanName, qty);
+    onAdd(date, cleanName, qty, hargaPer100);
     onClose();
   };
 
@@ -167,7 +187,7 @@ export function AddJajanModal({
             ref={inputRef}
             type="text"
             value={nama}
-            onChange={(e) => setNama(e.target.value)}
+            onChange={(e) => handleNameChange(e.target.value)}
             list="jajan-modal-suggestions"
             placeholder="Contoh: Keripik Pisang, Basreng..."
             required
@@ -180,20 +200,36 @@ export function AddJajanModal({
             ))}
           </datalist>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-ink-secondary mb-1.5">
-            Jumlah Jajan (Pcs)
-          </label>
-          <input
-            type="number"
-            value={jumlah}
-            onChange={(e) => setJumlah(e.target.value)}
-            min={1}
-            step={1}
-            placeholder="Contoh: 50"
-            required
-            className="theme-input w-full h-11 px-3.5 rounded-xl bg-input border border-line text-sm font-semibold tabular-nums text-ink placeholder:text-ink-muted/75 focus:bg-surface focus:outline-none transition"
-          />
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-ink-secondary mb-1.5">
+              Jumlah (Pcs)
+            </label>
+            <input
+              type="number"
+              value={jumlah}
+              onChange={(e) => setJumlah(e.target.value)}
+              min={1}
+              step={1}
+              placeholder="Contoh: 50"
+              required
+              className="theme-input w-full h-11 px-3.5 rounded-xl bg-input border border-line text-sm font-semibold tabular-nums text-ink placeholder:text-ink-muted/75 focus:bg-surface focus:outline-none transition"
+            />
+          </div>
+          <div>
+            <span className="block text-xs font-semibold text-ink-secondary mb-1.5">
+              Harga / 100 Pcs
+            </span>
+            <PriceTierToggle
+              value={hargaPer100}
+              onChange={(tier) => {
+                setHargaPer100(tier);
+                setTierTouched(true);
+              }}
+              layoutId="add-modal-price-tier"
+              compact
+            />
+          </div>
         </div>
 
         <div className="pt-2 flex items-center justify-end gap-2.5">
@@ -221,27 +257,31 @@ export function AddJajanModal({
 interface EditJajanModalProps {
   record: JajanRecord | null;
   suggestions: string[];
+  priceMap: PriceMap;
   onClose: () => void;
-  onSave: (updated: JajanRecord) => void;
+  onSave: (updated: JajanRecord, hargaPer100: SnackPriceTier) => void;
 }
 
 export function EditJajanModal({
   record,
   suggestions,
+  priceMap,
   onClose,
   onSave,
 }: EditJajanModalProps) {
   const [date, setDate] = useState('');
   const [nama, setNama] = useState('');
   const [jumlah, setJumlah] = useState('');
+  const [hargaPer100, setHargaPer100] = useState<SnackPriceTier>(HARGA_PER_100_PCS);
 
   useEffect(() => {
     if (record) {
       setDate(record.date);
       setNama(record.nama);
       setJumlah(String(record.jumlah));
+      setHargaPer100(getSnackPriceTier(record.nama, priceMap, record.hargaPer100));
     }
-  }, [record]);
+  }, [record, priceMap]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -249,7 +289,7 @@ export function EditJajanModal({
     const cleanName = nama.trim();
     const qty = parseInt(jumlah, 10);
     if (!date || !cleanName || Number.isNaN(qty) || qty <= 0) return;
-    onSave({ ...record, date, nama: cleanName, jumlah: qty });
+    onSave({ ...record, date, nama: cleanName, jumlah: qty, hargaPer100 }, hargaPer100);
     onClose();
   };
 
@@ -291,20 +331,36 @@ export function EditJajanModal({
             ))}
           </datalist>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-ink-secondary mb-1.5">
-            Jumlah Jajan (Pcs)
-          </label>
-          <input
-            type="number"
-            value={jumlah}
-            onChange={(e) => setJumlah(e.target.value)}
-            min={1}
-            step={1}
-            required
-            className="theme-input w-full h-11 px-3.5 rounded-xl bg-input border border-line text-sm font-semibold tabular-nums text-ink focus:bg-surface focus:outline-none transition"
-          />
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-ink-secondary mb-1.5">
+              Jumlah (Pcs)
+            </label>
+            <input
+              type="number"
+              value={jumlah}
+              onChange={(e) => setJumlah(e.target.value)}
+              min={1}
+              step={1}
+              required
+              className="theme-input w-full h-11 px-3.5 rounded-xl bg-input border border-line text-sm font-semibold tabular-nums text-ink focus:bg-surface focus:outline-none transition"
+            />
+          </div>
+          <div>
+            <span className="block text-xs font-semibold text-ink-secondary mb-1.5">
+              Harga / 100 Pcs
+            </span>
+            <PriceTierToggle
+              value={hargaPer100}
+              onChange={setHargaPer100}
+              layoutId="edit-modal-price-tier"
+              compact
+            />
+          </div>
         </div>
+        <p className="text-[11px] text-ink-muted leading-snug -mt-1">
+          Harga per 100 pcs otomatis diterapkan ke semua catatan dengan nama jajan yang sama.
+        </p>
 
         <div className="pt-2 flex items-center justify-end gap-2.5">
           <button

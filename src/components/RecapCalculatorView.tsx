@@ -14,23 +14,30 @@ import {
   Sigma,
   X,
 } from 'lucide-react';
-import type { GroupedJajan, JajanRecord, RecapFilterMode } from '../types';
+import type { GroupedJajan, JajanRecord, PriceMap, RecapFilterMode, SnackPriceTier } from '../types';
 import { getThemeDefinition, type ThemeId } from '../themes';
 import {
+  HARGA_PER_100_PCS,
+  HARGA_PER_100_SPESIAL,
   buildReportText,
+  calculateTotalsByTier,
   calculateValueFrom100Pcs,
   formatMonthLabel,
   formatNumber,
   formatRupiah,
   getDateParts,
+  getSnackPriceTier,
+  normalizeSnackKey,
 } from '../utils/jajan';
 import { AnimatedNumber } from './AnimatedNumber';
 import { ThemeAccentIcon, ThemeEmblem } from './ThemeIcons';
 
 interface RecapCalculatorViewProps {
   records: JajanRecord[];
+  priceMap: PriceMap;
   monthOptions: string[];
   activeTheme: ThemeId;
+  onToggleSnackPrice: (nama: string, nextTier: SnackPriceTier) => void;
   onCopySuccess: (message: string) => void;
   onCopyError: (message: string) => void;
 }
@@ -47,8 +54,10 @@ const FILTER_OPTIONS: Array<{
 
 export function RecapCalculatorView({
   records,
+  priceMap,
   monthOptions,
   activeTheme,
+  onToggleSnackPrice,
   onCopySuccess,
   onCopyError,
 }: RecapCalculatorViewProps) {
@@ -87,31 +96,41 @@ export function RecapCalculatorView({
     });
   }, [records, filterMode, effectiveMonth, rangeStart, rangeEnd]);
 
-  const totalPcs = useMemo(
-    () => filteredRecords.reduce((acc, r) => acc + Number(r.jumlah), 0),
-    [filteredRecords],
+  const totals = useMemo(
+    () => calculateTotalsByTier(filteredRecords, priceMap),
+    [filteredRecords, priceMap],
   );
 
-  const calc = useMemo(() => calculateValueFrom100Pcs(totalPcs), [totalPcs]);
+  const hasMixedRates = totals.tier15.cleanPcs > 0 && totals.tier18.cleanPcs > 0;
+  const onlySpecial = totals.tier15.cleanPcs === 0 && totals.tier18.cleanPcs > 0;
 
   const { groupedList, maxGroupPcs } = useMemo(() => {
     const map = new Map<
       string,
-      { displayName: string; totalPcs: number; entryCount: number; dates: Set<string> }
+      {
+        displayName: string;
+        totalPcs: number;
+        entryCount: number;
+        dates: Set<string>;
+        hargaPer100: SnackPriceTier;
+      }
     >();
     for (const item of filteredRecords) {
-      const key = item.nama.trim().toLowerCase();
+      const key = normalizeSnackKey(item.nama);
+      const tier = getSnackPriceTier(item.nama, priceMap, item.hargaPer100);
       const existing = map.get(key);
       if (existing) {
         existing.totalPcs += Number(item.jumlah);
         existing.entryCount += 1;
         existing.dates.add(item.date);
+        existing.hargaPer100 = tier;
       } else {
         map.set(key, {
           displayName: item.nama.trim(),
           totalPcs: Number(item.jumlah),
           entryCount: 1,
           dates: new Set([item.date]),
+          hargaPer100: tier,
         });
       }
     }
@@ -124,6 +143,7 @@ export function RecapCalculatorView({
         totalPcs: val.totalPcs,
         entryCount: val.entryCount,
         dates: Array.from(val.dates).sort((a, b) => b.localeCompare(a)),
+        hargaPer100: val.hargaPer100,
       }))
       .sort((a, b) => b.totalPcs - a.totalPcs);
 
@@ -133,7 +153,7 @@ export function RecapCalculatorView({
       : list;
 
     return { groupedList: searched, maxGroupPcs: maxPcs };
-  }, [filteredRecords, searchQuery]);
+  }, [filteredRecords, priceMap, searchQuery]);
 
   const handleCopyReport = async () => {
     if (filteredRecords.length === 0) {
@@ -143,6 +163,7 @@ export function RecapCalculatorView({
 
     const text = buildReportText(
       filteredRecords,
+      priceMap,
       filterMode,
       effectiveMonth,
       rangeStart,
@@ -186,7 +207,7 @@ export function RecapCalculatorView({
   return (
     <div className="space-y-6">
       {/* Main Automated Calculation Card */}
-      <section className="bg-surface rounded-3xl p-5 sm:p-6 border border-line shadow-soft transition-colors duration-300">
+      <section className="bg-surface rounded-3xl p-5 sm:p-6 border border-line shadow-soft">
         {/* Header Row */}
         <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-line">
           <div className="flex items-start gap-3.5 min-w-0">
@@ -195,13 +216,13 @@ export function RecapCalculatorView({
             </span>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-accent-soft-fg mb-0.5">
-                {themeDef.rateLabel} · 100 pcs = Rp 15.000
+                {themeDef.rateLabel} · Rp 15.000 & Rp 18.000 / 100 pcs
               </p>
               <h2 className="font-display font-bold text-lg sm:text-xl text-ink">
                 Total Stok Jajan & Nilai Rupiah
               </h2>
               <p className="text-sm text-ink-muted mt-0.5">
-                Dijumlahkan otomatis dari seluruh tanggal yang dipilih.
+                Dihitung otomatis sesuai tarif masing-masing nama jajan.
               </p>
             </div>
           </div>
@@ -354,13 +375,17 @@ export function RecapCalculatorView({
               </span>
               <div className="flex items-baseline gap-1.5 mt-0.5">
                 <AnimatedNumber
-                  value={calc.cleanPcs}
+                  value={totals.grandTotalPcs}
                   className="font-display font-bold text-3xl sm:text-4xl text-ink leading-tight"
                 />
                 <span className="text-sm font-semibold text-accent-soft-fg">pcs</span>
               </div>
               <span className="text-xs text-ink-muted mt-1 block tabular-nums">
-                {formatNumber(calc.jumlahPaket100)} paket (100 pcs) + sisa {calc.sisaPcs} pcs
+                {hasMixedRates
+                  ? `${formatNumber(totals.tier15.cleanPcs)} pcs (15rb) · ${formatNumber(totals.tier18.cleanPcs)} pcs (18rb)`
+                  : onlySpecial
+                    ? `${formatNumber(totals.tier18.jumlahPaket100)} paket (100 pcs) + sisa ${totals.tier18.sisaPcs} pcs`
+                    : `${formatNumber(totals.tier15.jumlahPaket100)} paket (100 pcs) + sisa ${totals.tier15.sisaPcs} pcs`}
               </span>
             </div>
           </div>
@@ -382,16 +407,24 @@ export function RecapCalculatorView({
                   className="text-xs font-medium block"
                   style={{ color: 'var(--hero-muted)' }}
                 >
-                  Hasil total (100 pcs = Rp 15.000)
+                  {hasMixedRates
+                    ? 'Hasil total gabungan (15rb + 18rb)'
+                    : onlySpecial
+                      ? 'Hasil total (100 pcs = Rp 18.000)'
+                      : 'Hasil total (100 pcs = Rp 15.000)'}
                 </span>
                 <div className="font-display font-bold text-2xl sm:text-4xl mt-0.5 leading-tight truncate">
-                  <AnimatedNumber value={calc.totalRupiah} formatter={formatRupiah} />
+                  <AnimatedNumber value={totals.grandTotalRupiah} formatter={formatRupiah} />
                 </div>
                 <span
                   className="text-xs mt-1 block tabular-nums"
                   style={{ color: 'var(--hero-muted)' }}
                 >
-                  ({formatNumber(calc.cleanPcs)} ÷ 100) × Rp 15.000
+                  {hasMixedRates
+                    ? `${formatRupiah(totals.tier15.totalRupiah)} + ${formatRupiah(totals.tier18.totalRupiah)}`
+                    : onlySpecial
+                      ? `(${formatNumber(totals.tier18.cleanPcs)} ÷ 100) × Rp 18.000`
+                      : `(${formatNumber(totals.tier15.cleanPcs)} ÷ 100) × Rp 15.000`}
                 </span>
               </div>
             </div>
@@ -404,18 +437,41 @@ export function RecapCalculatorView({
           </div>
         </div>
 
-        {/* Transparent Breakdown Line */}
-        <div className="mt-4 pt-4 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-          <span className="text-ink-muted font-medium">Rincian perhitungan</span>
-          <span className="text-ink font-semibold tabular-nums">
-            {formatNumber(calc.jumlahPaket100)} paket × Rp 15.000 ({formatRupiah(calc.rupiahPaket)}) + {calc.sisaPcs} pcs sisa ({formatRupiah(calc.rupiahSisa)}) ={' '}
-            <span className="text-accent-soft-fg">{formatRupiah(calc.totalRupiah)}</span>
-          </span>
+        {/* Transparent Breakdown Section */}
+        <div className="mt-4 pt-4 border-t border-line space-y-2 text-xs sm:text-sm">
+          {totals.tier15.cleanPcs > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-ink-muted font-medium">Tarif Rp 15.000 / 100 pcs</span>
+              <span className="text-ink font-semibold tabular-nums">
+                {formatNumber(totals.tier15.jumlahPaket100)} paket + {totals.tier15.sisaPcs} pcs sisa ={' '}
+                <span className="text-accent-soft-fg">{formatRupiah(totals.tier15.totalRupiah)}</span>
+              </span>
+            </div>
+          )}
+
+          {totals.tier18.cleanPcs > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-amber-600 font-semibold">Tarif Rp 18.000 / 100 pcs</span>
+              <span className="text-ink font-semibold tabular-nums">
+                {formatNumber(totals.tier18.jumlahPaket100)} paket + {totals.tier18.sisaPcs} pcs sisa ={' '}
+                <span className="text-amber-600">{formatRupiah(totals.tier18.totalRupiah)}</span>
+              </span>
+            </div>
+          )}
+
+          {totals.grandTotalPcs === 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-ink-muted font-medium">Rincian perhitungan</span>
+              <span className="text-ink-muted font-medium tabular-nums">
+                0 pcs = Rp 0
+              </span>
+            </div>
+          )}
         </div>
       </section>
 
       {/* Per-Snack Breakdown List */}
-      <section className="bg-surface rounded-3xl border border-line shadow-soft overflow-hidden transition-colors duration-300">
+      <section className="bg-surface rounded-3xl border border-line shadow-soft overflow-hidden">
         <div className="p-4 sm:p-6 border-b border-line flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">
@@ -426,7 +482,7 @@ export function RecapCalculatorView({
                 Rincian Per Nama Jajan
               </h3>
               <p className="text-xs text-ink-muted">
-                Total pcs tiap jajan & nilainya (100 pcs = Rp 15.000)
+                Ketuk tombol tarif (15rb / 18rb) untuk mengubah harga jajan tertentu
               </p>
             </div>
           </div>
@@ -474,7 +530,8 @@ export function RecapCalculatorView({
           <ul className="divide-y divide-line">
             <AnimatePresence initial={false}>
               {groupedList.map((g, idx) => {
-                const itemCalc = calculateValueFrom100Pcs(g.totalPcs);
+                const itemCalc = calculateValueFrom100Pcs(g.totalPcs, g.hargaPer100);
+                const isSpecial = g.hargaPer100 === HARGA_PER_100_SPESIAL;
                 const datePreview = g.dates
                   .slice(0, 4)
                   .map((d) => {
@@ -517,11 +574,32 @@ export function RecapCalculatorView({
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-4 shrink-0 text-right">
+                      <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0 text-right">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onToggleSnackPrice(
+                              g.displayName,
+                              isSpecial ? HARGA_PER_100_PCS : HARGA_PER_100_SPESIAL,
+                            )
+                          }
+                          title="Ketuk untuk ubah tarif Rp 15.000 / Rp 18.000 per 100 pcs"
+                          className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold tabular-nums border transition-colors cursor-pointer whitespace-nowrap ${
+                            isSpecial
+                              ? 'bg-amber-100 text-amber-900 border-amber-300/90 hover:bg-amber-200/80'
+                              : 'bg-surface-muted text-ink-secondary border-line hover:text-ink hover:border-line-strong'
+                          }`}
+                        >
+                          {isSpecial ? '18rb/100' : '15rb/100'}
+                        </button>
                         <span className="text-xs sm:text-sm font-semibold text-ink-secondary tabular-nums whitespace-nowrap">
                           {formatNumber(g.totalPcs)} pcs
                         </span>
-                        <span className="font-display font-bold text-sm sm:text-base text-accent-soft-fg tabular-nums whitespace-nowrap min-w-[88px]">
+                        <span
+                          className={`font-display font-bold text-sm sm:text-base tabular-nums whitespace-nowrap min-w-[84px] ${
+                            isSpecial ? 'text-amber-600' : 'text-accent-soft-fg'
+                          }`}
+                        >
                           {formatRupiah(itemCalc.totalRupiah)}
                         </span>
                       </div>
@@ -533,7 +611,9 @@ export function RecapCalculatorView({
                         animate={{ scaleX: pct / 100 }}
                         transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
                         style={{ transformOrigin: 'left' }}
-                        className="h-full w-full rounded-full bg-bar-primary"
+                        className={`h-full w-full rounded-full ${
+                          isSpecial ? 'bg-amber-500' : 'bg-bar-primary'
+                        }`}
                       />
                     </div>
                   </motion.li>

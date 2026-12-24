@@ -6,7 +6,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, MotionConfig, useMotionValue, animate } from 'framer-motion';
 import { Plus } from 'lucide-react';
-import type { ConfirmDialogState, JajanRecord, ToastState, ToastTone } from './types';
+import type {
+  ConfirmDialogState,
+  JajanRecord,
+  PriceMap,
+  SnackPriceTier,
+  ToastState,
+  ToastTone,
+} from './types';
 import {
   getThemeDefinition,
   loadSavedTheme,
@@ -14,13 +21,18 @@ import {
   type ThemeId,
 } from './themes';
 import {
+  HARGA_PER_100_SPESIAL,
   SEEDED_KEY,
   buildExampleData,
   generateId,
   getCurrentTimeHHMM,
   getTodayISO,
+  loadPriceMapFromStorage,
   loadRecordsFromStorage,
+  normalizeSnackKey,
+  sanitizePriceMap,
   sanitizeRecords,
+  savePriceMapToStorage,
   saveRecordsToStorage,
   shiftISO,
 } from './utils/jajan';
@@ -37,20 +49,50 @@ import { Toast } from './components/Toast';
 import { ThemeBackdrop } from './components/ThemeBackdrop';
 import { ThemePickerModal } from './components/ThemePickerModal';
 
+const THEME_BG_COLORS: Record<ThemeId, string> = {
+  default: '#f4f6fb',
+  transformers: '#090e1a',
+  spongebob: '#e6f8ff',
+  doraemon: '#ebf6ff',
+};
+
+function applyThemeToDocument(themeId: ThemeId) {
+  const root = document.documentElement;
+  root.setAttribute('data-theme', themeId);
+  root.style.backgroundColor = THEME_BG_COLORS[themeId];
+  const meta = document.getElementById('meta-theme-color');
+  if (meta) {
+    meta.setAttribute('content', THEME_BG_COLORS[themeId]);
+  }
+}
+
 export default function App() {
-  const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
+  const [theme, setTheme] = useState<ThemeId>(() => {
+    const initial = loadSavedTheme();
+    applyThemeToDocument(initial);
+    return initial;
+  });
+
+  const [priceMap, setPriceMap] = useState<PriceMap>(() => {
+    const existing = loadPriceMapFromStorage();
+    if (Object.keys(existing).length === 0 && !localStorage.getItem(SEEDED_KEY)) {
+      return buildExampleData().priceMap;
+    }
+    return existing;
+  });
 
   const [records, setRecords] = useState<JajanRecord[]>(() => {
     const existing = loadRecordsFromStorage();
     if (existing.length === 0 && !localStorage.getItem(SEEDED_KEY)) {
       const seeded = buildExampleData();
-      saveRecordsToStorage(seeded);
+      saveRecordsToStorage(seeded.records);
+      savePriceMapToStorage(seeded.priceMap);
       try {
         localStorage.setItem(SEEDED_KEY, 'true');
       } catch {
         // Ignore storage quota errors
       }
-      return seeded;
+      return seeded.records;
     }
     return existing;
   });
@@ -70,6 +112,7 @@ export default function App() {
   // Toast notification state
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const themeAnimTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string, tone: ToastTone = 'success') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -79,13 +122,7 @@ export default function App() {
     }, 2400);
   }, []);
 
-  // Apply data-theme attribute to document root
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    saveTheme(theme);
-  }, [theme]);
-
-  // Persist records cleanly whenever state changes
+  // Persist records and price map cleanly
   useEffect(() => {
     const ok = saveRecordsToStorage(records);
     if (!ok) {
@@ -93,12 +130,65 @@ export default function App() {
     }
   }, [records, showToast]);
 
+  useEffect(() => {
+    savePriceMapToStorage(priceMap);
+  }, [priceMap]);
+
+  // Instant theme application when reopening; smooth crossfade only when user clicks a theme
   const handleSelectTheme = (nextTheme: ThemeId) => {
+    if (nextTheme === theme) {
+      setThemePickerOpen(false);
+      return;
+    }
+
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    if (themeAnimTimerRef.current) window.clearTimeout(themeAnimTimerRef.current);
+
+    applyThemeToDocument(nextTheme);
+    saveTheme(nextTheme);
     setTheme(nextTheme);
     setThemePickerOpen(false);
+
+    themeAnimTimerRef.current = window.setTimeout(() => {
+      root.classList.remove('theme-switching');
+    }, 320);
+
     const info = getThemeDefinition(nextTheme);
     showToast(`Tema "${info.name}" diaktifkan`, 'info');
   };
+
+  // Update a snack's price tier across the price map and matching records
+  const applySnackPriceTier = useCallback((nama: string, tier: SnackPriceTier) => {
+    const key = normalizeSnackKey(nama);
+    if (!key) return;
+
+    setPriceMap((prev) => {
+      const next = { ...prev };
+      if (tier === HARGA_PER_100_SPESIAL) {
+        next[key] = HARGA_PER_100_SPESIAL;
+      } else {
+        delete next[key];
+      }
+      savePriceMapToStorage(next);
+      return next;
+    });
+
+    setRecords((prev) =>
+      prev.map((r) => (normalizeSnackKey(r.nama) === key ? { ...r, hargaPer100: tier } : r)),
+    );
+  }, []);
+
+  const handleToggleSnackPrice = useCallback(
+    (nama: string, nextTier: SnackPriceTier) => {
+      applySnackPriceTier(nama, nextTier);
+      showToast(
+        `"${nama}" diubah ke Rp ${nextTier === HARGA_PER_100_SPESIAL ? '18.000' : '15.000'} / 100 pcs`,
+        'info',
+      );
+    },
+    [applySnackPriceTier, showToast],
+  );
 
   // Derived collections
   const monthOptions = useMemo(() => {
@@ -226,27 +316,35 @@ export default function App() {
 
   // CRUD actions
   const handleAddRecord = useCallback(
-    (date: string, nama: string, jumlah: number) => {
+    (date: string, nama: string, jumlah: number, hargaPer100: SnackPriceTier) => {
+      const cleanName = nama.trim();
       const next: JajanRecord = {
         id: generateId(),
         date,
-        nama: nama.trim(),
+        nama: cleanName,
         jumlah,
         time: getCurrentTimeHHMM(),
+        hargaPer100,
       };
       setRecords((prev) => [...prev, next]);
+      applySnackPriceTier(cleanName, hargaPer100);
       setActiveDateState(date);
-      showToast(`"${next.nama}" (+${next.jumlah} pcs) dicatat!`);
+      showToast(
+        `"${cleanName}" (+${jumlah} pcs · ${hargaPer100 === HARGA_PER_100_SPESIAL ? '18rb' : '15rb'}/100) dicatat!`,
+      );
     },
-    [showToast],
+    [applySnackPriceTier, showToast],
   );
 
   const handleSaveEdit = useCallback(
-    (updated: JajanRecord) => {
-      setRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    (updated: JajanRecord, hargaPer100: SnackPriceTier) => {
+      setRecords((prev) =>
+        prev.map((r) => (r.id === updated.id ? { ...updated, hargaPer100 } : r)),
+      );
+      applySnackPriceTier(updated.nama, hargaPer100);
       showToast('Catatan jajan diperbarui');
     },
-    [showToast],
+    [applySnackPriceTier, showToast],
   );
 
   const handleRequestDelete = useCallback(
@@ -278,9 +376,14 @@ export default function App() {
     showToast('Menampilkan tanggal hari ini', 'info');
   };
 
-  // Backup / Restore handlers
+  // Backup / Restore handlers (supports both legacy array and { records, priceMap } format)
   const handleExportJSON = () => {
-    const dataStr = JSON.stringify(records, null, 2);
+    const payload = {
+      version: 2,
+      records,
+      priceMap,
+    };
+    const dataStr = JSON.stringify(payload, null, 2);
     const blob = new Blob([dataStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -301,6 +404,16 @@ export default function App() {
           setRecords(clean);
           setBackupOpen(false);
           showToast(`Berhasil memulihkan ${clean.length} catatan`);
+        } else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.records)) {
+          const cleanRecords = sanitizeRecords(parsed.records);
+          const cleanPrices =
+            parsed.priceMap && typeof parsed.priceMap === 'object'
+              ? sanitizePriceMap(parsed.priceMap as Record<string, unknown>)
+              : {};
+          setRecords(cleanRecords);
+          setPriceMap(cleanPrices);
+          setBackupOpen(false);
+          showToast(`Berhasil memulihkan ${cleanRecords.length} catatan`);
         } else {
           showToast('Format file backup tidak valid', 'error');
         }
@@ -313,7 +426,8 @@ export default function App() {
 
   const handleLoadSample = () => {
     const sample = buildExampleData();
-    setRecords(sample);
+    setRecords(sample.records);
+    setPriceMap(sample.priceMap);
     setActiveDateState(getTodayISO());
     setMonthFilter('ALL');
     setBackupOpen(false);
@@ -328,6 +442,7 @@ export default function App() {
       confirmLabel: 'Hapus Semua',
       onConfirm: () => {
         setRecords([]);
+        setPriceMap({});
         showToast('Semua data jajan dikosongkan', 'info');
       },
     });
@@ -335,7 +450,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-dvh flex flex-col bg-canvas text-ink transition-colors duration-300">
+      <div className="relative min-h-dvh flex flex-col bg-canvas text-ink">
         {/* Ambient animated background per theme */}
         <ThemeBackdrop theme={theme} />
 
@@ -365,6 +480,7 @@ export default function App() {
               <div className="w-1/2 shrink-0 px-4 sm:px-6 pt-5 pb-28">
                 <DailyJournalView
                   records={records}
+                  priceMap={priceMap}
                   activeDate={activeDate}
                   monthFilter={monthFilter}
                   monthOptions={monthOptions}
@@ -374,7 +490,10 @@ export default function App() {
                   onShiftActiveDate={handleShiftActiveDate}
                   onGoToToday={handleGoToToday}
                   onMonthFilterChange={setMonthFilter}
-                  onQuickAdd={(nama, jumlah) => handleAddRecord(activeDate, nama, jumlah)}
+                  onQuickAdd={(nama, jumlah, hargaPer100) =>
+                    handleAddRecord(activeDate, nama, jumlah, hargaPer100)
+                  }
+                  onToggleSnackPrice={handleToggleSnackPrice}
                   onOpenAddModalForDate={(date) => {
                     setAddModalDate(date);
                     setAddModalOpen(true);
@@ -389,8 +508,10 @@ export default function App() {
               <div className="w-1/2 shrink-0 px-4 sm:px-6 pt-5 pb-28">
                 <RecapCalculatorView
                   records={records}
+                  priceMap={priceMap}
                   monthOptions={monthOptions}
                   activeTheme={theme}
+                  onToggleSnackPrice={handleToggleSnackPrice}
                   onCopySuccess={(msg) => showToast(msg, 'success')}
                   onCopyError={(msg) => showToast(msg, 'error')}
                 />
@@ -428,6 +549,7 @@ export default function App() {
           open={addModalOpen}
           defaultDate={addModalDate}
           suggestions={suggestions}
+          priceMap={priceMap}
           onClose={() => setAddModalOpen(false)}
           onAdd={handleAddRecord}
         />
@@ -435,6 +557,7 @@ export default function App() {
         <EditJajanModal
           record={editingRecord}
           suggestions={suggestions}
+          priceMap={priceMap}
           onClose={() => setEditingRecord(null)}
           onSave={handleSaveEdit}
         />
